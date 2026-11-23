@@ -1,13 +1,16 @@
 // =============================================
 // game.js - 게임 로직 (웨이브, 이동, 공격, 소환, 합성)
 // 1단계: 몬스터가 입구에서 출구로 이동, 출구 도달 시 생명력 감소
+// 2단계: 배치 칸 + 궁수가 사거리 안 몬스터 공격
 // =============================================
 
 // 게임 상태 전체를 담는 객체
 const game = {
   life: 0,
   wave: 0,
+  slots: [],         // 배치 칸 (칸마다 유닛 목록을 가진다)
   monsters: [],      // 맵 위에 있는 몬스터
+  projectiles: [],   // 날아가는 화살
   spawnQueue: 0,     // 아직 나오지 않은 몬스터 수
   spawnTimer: 0,     // 다음 몬스터 등장까지 남은 시간
   isGameOver: false,
@@ -17,11 +20,15 @@ const game = {
 function resetGame() {
   game.life = BALANCE.player.startLife;
   game.wave = 0;
+  game.slots = BALANCE.map.slots.map((s) => ({ col: s.col, row: s.row, units: [] }));
   game.monsters = [];
+  game.projectiles = [];
   game.spawnQueue = 0;
   game.spawnTimer = 0;
   game.isGameOver = false;
 }
+
+// ---------- 웨이브 ----------
 
 // 웨이브 번호에 따른 일반 몬스터 체력: 50 × 1.14^(웨이브 - 1)
 function getWaveHp(wave) {
@@ -41,6 +48,8 @@ function startWave() {
   game.spawnTimer = 0; // 첫 몬스터는 바로 등장
 }
 
+// ---------- 몬스터 ----------
+
 // 몬스터 1마리 생성 (길의 첫 지점에서 출발)
 function spawnMonster(typeKey) {
   const type = BALANCE.monsters[typeKey];
@@ -52,10 +61,12 @@ function spawnMonster(typeKey) {
     x: start.col + 0.5,   // 칸 좌표 (칸 중앙 = +0.5)
     y: start.row + 0.5,
     targetIndex: 1,       // 지금 향하고 있는 길 지점 번호
+    progress: 0,          // 지금까지 이동한 거리 (클수록 출구에 가까움)
     speed: type.speed,
     hp: hp,
     maxHp: hp,
     reachedExit: false,
+    gone: false,          // 죽었거나 출구로 나가서 사라질 몬스터
   });
 }
 
@@ -75,11 +86,13 @@ function moveMonster(m, dt) {
     if (dist <= moveLeft) {
       m.x = tx;
       m.y = ty;
+      m.progress += dist;
       moveLeft -= dist;
       m.targetIndex += 1;
     } else {
       m.x += (dx / dist) * moveLeft;
       m.y += (dy / dist) * moveLeft;
+      m.progress += moveLeft;
       moveLeft = 0;
     }
   }
@@ -89,6 +102,111 @@ function moveMonster(m, dt) {
     m.reachedExit = true;
   }
 }
+
+// ---------- 배치 칸과 유닛 ----------
+
+// 해당 칸 좌표의 배치 칸을 찾는다 (없으면 null)
+function getSlotAt(col, row) {
+  return game.slots.find((s) => s.col === col && s.row === row) || null;
+}
+
+function createUnit(typeKey, gradeKey) {
+  return { type: typeKey, grade: gradeKey, cooldown: 0 };
+}
+
+// 유닛의 실제 능력치 (기본 능력치 × 등급 배율)
+function getUnitStats(unit) {
+  const base = BALANCE.units[unit.type];
+  const grade = BALANCE.grades[unit.grade];
+  return {
+    damage: base.damage * grade.statMul,
+    attackSpeed: base.attackSpeed,
+    range: base.range,
+  };
+}
+
+// 테스트용: 빈 배치 칸에 일반 궁수 1명 배치 (4~5단계에서 소환/배치 규칙으로 바뀐다)
+function placeTestArcher(col, row) {
+  if (game.isGameOver) return false;
+  const slot = getSlotAt(col, row);
+  if (!slot || slot.units.length > 0) return false;
+  slot.units.push(createUnit("archer", "common"));
+  return true;
+}
+
+// (x, y)에서 사거리 안에 있는 몬스터 중 출구에 가장 가까운 몬스터
+function findTarget(x, y, range) {
+  let best = null;
+  for (const m of game.monsters) {
+    if (m.gone) continue;
+    if (Math.hypot(m.x - x, m.y - y) > range) continue;
+    if (!best || m.progress > best.progress) best = m;
+  }
+  return best;
+}
+
+// 모든 유닛: 공격 대기시간이 끝났으면 화살 발사
+function updateUnits(dt) {
+  for (const slot of game.slots) {
+    const ux = slot.col + 0.5;
+    const uy = slot.row + 0.5;
+
+    for (const unit of slot.units) {
+      unit.cooldown -= dt;
+      if (unit.cooldown > 0) continue;
+
+      const stats = getUnitStats(unit);
+      const target = findTarget(ux, uy, stats.range);
+      if (!target) {
+        unit.cooldown = 0; // 적이 들어오면 바로 쏠 수 있게 대기
+        continue;
+      }
+
+      game.projectiles.push({
+        x: ux,
+        y: uy,
+        target: target,
+        damage: stats.damage,
+        speed: BALANCE.projectile.arrowSpeed,
+        angle: 0,
+        done: false,
+      });
+      unit.cooldown += 1 / stats.attackSpeed;
+    }
+  }
+}
+
+// 화살 이동, 맞으면 피해
+function updateProjectiles(dt) {
+  for (const p of game.projectiles) {
+    // 목표가 이미 사라졌으면 화살도 사라짐
+    if (p.target.gone) {
+      p.done = true;
+      continue;
+    }
+
+    const dx = p.target.x - p.x;
+    const dy = p.target.y - p.y;
+    const dist = Math.hypot(dx, dy);
+    const step = p.speed * dt;
+    p.angle = Math.atan2(dy, dx);
+
+    if (dist <= step) {
+      p.target.hp -= p.damage;
+      if (p.target.hp <= 0) {
+        p.target.hp = 0;
+        p.target.gone = true;
+      }
+      p.done = true;
+    } else {
+      p.x += (dx / dist) * step;
+      p.y += (dy / dist) * step;
+    }
+  }
+  game.projectiles = game.projectiles.filter((p) => !p.done);
+}
+
+// ---------- 매 프레임 ----------
 
 // 매 프레임 호출: dt = 지난 프레임부터 흐른 시간(초)
 function updateGame(dt) {
@@ -104,20 +222,23 @@ function updateGame(dt) {
     }
   }
 
-  // 2) 몬스터 이동
+  // 2) 몬스터 이동, 출구 도달 시 생명력 감소
   for (const m of game.monsters) {
     moveMonster(m, dt);
-  }
-
-  // 3) 출구에 도달한 몬스터: 생명력 감소 후 제거
-  for (const m of game.monsters) {
-    if (m.reachedExit) {
+    if (m.reachedExit && !m.gone) {
       game.life -= BALANCE.monsters[m.type].lifeDamage;
+      m.gone = true;
     }
   }
-  game.monsters = game.monsters.filter((m) => !m.reachedExit);
 
-  // 4) 패배 판정
+  // 3) 유닛 공격, 화살 이동
+  updateUnits(dt);
+  updateProjectiles(dt);
+
+  // 4) 죽었거나 나간 몬스터 제거
+  game.monsters = game.monsters.filter((m) => !m.gone);
+
+  // 5) 패배 판정
   if (game.life <= 0) {
     game.life = 0;
     game.isGameOver = true;

@@ -22,11 +22,48 @@ const BALANCE = {
       { col: 13, row: 8 },
       { col: 18, row: 8 },
     ],
+
+    // 유닛 배치 칸 (길 바로 옆, 첫 맵은 16칸)
+    slots: [
+      { col: 2,  row: 2 },
+      { col: 4,  row: 3 },
+      { col: 2,  row: 5 },
+      { col: 4,  row: 5 },
+      { col: 5,  row: 6 },
+      { col: 7,  row: 6 },
+      { col: 6,  row: 8 },
+      { col: 7,  row: 4 },
+      { col: 9,  row: 4 },
+      { col: 10, row: 1 },
+      { col: 11, row: 3 },
+      { col: 12, row: 5 },
+      { col: 14, row: 4 },
+      { col: 14, row: 6 },
+      { col: 15, row: 7 },
+      { col: 16, row: 9 },
+    ],
   },
 
   // ---------- 플레이어 ----------
   player: {
     startLife: 20,
+  },
+
+  // ---------- 유닛 등급 ----------
+  // statMul: 공격력 배율 (일반 기준)
+  grades: {
+    common: { name: "일반", statMul: 1, color: "#d8d8d8" },
+  },
+
+  // ---------- 유닛 종류 (일반 등급 기준 능력치) ----------
+  // damage: 공격력, attackSpeed: 초당 공격 횟수, range: 사거리(칸)
+  units: {
+    archer: { name: "궁수", damage: 10, attackSpeed: 1.5, range: 3, color: "#3f8fd8", symbol: "궁" },
+  },
+
+  // ---------- 투사체 ----------
+  projectile: {
+    arrowSpeed: 12, // 화살 속도 (칸/초)
   },
 
   // ---------- 몬스터 종류 ----------

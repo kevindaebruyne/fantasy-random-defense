@@ -9,6 +9,9 @@ const TILE = BALANCE.map.tileSize;
 canvas.width = BALANCE.map.cols * TILE;
 canvas.height = BALANCE.map.rows * TILE;
 
+// 마우스가 올라가 있는 칸 (없으면 null)
+let hoverTile = null;
+
 // 길이 지나가는 칸 목록을 미리 계산해 둔다 ("col,row" 문자열 집합)
 const pathTiles = buildPathTiles();
 
@@ -70,6 +73,66 @@ function drawLabel(text, col, row, color) {
   ctx.fillText(text, (col + 0.5) * TILE, (row + 0.5) * TILE);
 }
 
+// 배치 칸: 어두운 사각형 + 테두리, 마우스를 올린 빈 칸은 밝게
+function drawSlots() {
+  const pad = 3;
+  for (const slot of game.slots) {
+    const x = slot.col * TILE + pad;
+    const y = slot.row * TILE + pad;
+    const size = TILE - pad * 2;
+    const isHover = hoverTile && hoverTile.col === slot.col && hoverTile.row === slot.row;
+    const isEmpty = slot.units.length === 0;
+
+    ctx.fillStyle = isHover && isEmpty ? "#5a6a8a" : "#2c3550";
+    ctx.fillRect(x, y, size, size);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = isHover ? "#ffd76a" : "#8a93b8";
+    ctx.strokeRect(x, y, size, size);
+  }
+}
+
+// 마우스를 올린 칸에 유닛이 있으면 사거리 원 표시
+function drawHoverRange() {
+  if (!hoverTile) return;
+  const slot = getSlotAt(hoverTile.col, hoverTile.row);
+  if (!slot || slot.units.length === 0) return;
+
+  const range = getUnitStats(slot.units[0]).range;
+  ctx.beginPath();
+  ctx.arc((slot.col + 0.5) * TILE, (slot.row + 0.5) * TILE, range * TILE, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255, 215, 106, 0.15)";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(255, 215, 106, 0.8)";
+  ctx.stroke();
+}
+
+// 유닛: 유닛 색 원 + 등급 색 테두리 + 글자
+function drawUnits() {
+  for (const slot of game.slots) {
+    for (const unit of slot.units) {
+      const type = BALANCE.units[unit.type];
+      const grade = BALANCE.grades[unit.grade];
+      const px = (slot.col + 0.5) * TILE;
+      const py = (slot.row + 0.5) * TILE;
+
+      ctx.beginPath();
+      ctx.arc(px, py, TILE * 0.32, 0, Math.PI * 2);
+      ctx.fillStyle = type.color;
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = grade.color;
+      ctx.stroke();
+
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 14px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(type.symbol, px, py + 1);
+    }
+  }
+}
+
 function drawMonsters() {
   for (const m of game.monsters) {
     const type = BALANCE.monsters[m.type];
@@ -98,6 +161,21 @@ function drawMonsters() {
   }
 }
 
+// 화살: 날아가는 방향으로 짧은 선
+function drawProjectiles() {
+  const len = TILE * 0.35;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#fff3c4";
+  for (const p of game.projectiles) {
+    const px = p.x * TILE;
+    const py = p.y * TILE;
+    ctx.beginPath();
+    ctx.moveTo(px - Math.cos(p.angle) * len, py - Math.sin(p.angle) * len);
+    ctx.lineTo(px, py);
+    ctx.stroke();
+  }
+}
+
 function drawGameOver() {
   ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -114,10 +192,42 @@ function drawGameOver() {
 // 매 프레임 화면 전체를 다시 그린다
 function render() {
   drawMap();
+  drawSlots();
+  drawHoverRange();
+  drawUnits();
   drawMonsters();
+  drawProjectiles();
   if (game.isGameOver) drawGameOver();
   updateHud();
 }
+
+// ---------- 마우스 ----------
+
+// 마우스 위치 → 칸 좌표
+function getTileFromMouse(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+  const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+  return { col: Math.floor(x / TILE), row: Math.floor(y / TILE) };
+}
+
+canvas.addEventListener("mousemove", (e) => {
+  hoverTile = getTileFromMouse(e);
+  const slot = getSlotAt(hoverTile.col, hoverTile.row);
+  canvas.style.cursor = slot && slot.units.length === 0 ? "pointer" : "default";
+});
+
+canvas.addEventListener("mouseleave", () => {
+  hoverTile = null;
+  canvas.style.cursor = "default";
+});
+
+canvas.addEventListener("click", (e) => {
+  const tile = getTileFromMouse(e);
+  if (placeTestArcher(tile.col, tile.row)) {
+    canvas.style.cursor = "default";
+  }
+});
 
 // ---------- 정보 표시 / 버튼 ----------
 
