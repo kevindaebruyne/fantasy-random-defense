@@ -192,6 +192,68 @@ const BALANCE = {
     },
   },
 
+  // ---------- 증강 ----------
+  // 10, 20, 30웨이브 보스 처치 시 3장 중 1장 선택 (3장 모두 같은 등급)
+  augments: {
+    tierChance: { silver: 50, gold: 35, prism: 15 },  // 등급 확률(%)
+    tiers: {
+      silver: { name: "실버",   color: "#c8d0dc" },
+      gold:   { name: "골드",   color: "#ffc83a" },
+      prism:  { name: "프리즘", color: "#e070ff" },
+    },
+    choiceCount: 3,            // 카드 수
+    rerolls: 1,                // 선택할 때마다 전체 새로고침 횟수
+    prismGuaranteeWave: 30,    // 이 웨이브까지 프리즘이 한 번도 안 나왔으면 프리즘 확정
+
+    // effect 키 설명
+    //   즉시: gold(골드), life(생명력), grantUnit(그 등급 랜덤 유닛 1명), halveLife(현재 생명력 절반, 내림, 최소 1)
+    //   공격력: allDamage(전체), unitDamage{종류: 값}, gradeDamage{등급: 값}, mythicDamage(신화), bossDamage(보스에게 주는 피해)
+    //   유닛 능력: slowBonus(얼음 둔화 +), stunBonus(기사 기절 +초), splashBonus(폭탄 범위 +칸), chainBonus(번개 연쇄 +),
+    //             bufferMul(버퍼 효과 배율), critChanceBonus/critMul(저격수 치명타), iceFreezeChance/iceFreezeDuration(얼음 얼림),
+    //             mythicCooldownMul(신화 특수 능력 쿨타임 배율)
+    //   경제: waveGold(웨이브 골드 +), waveGoldMul(웨이브 골드 배율), summonCost(소환 비용), upgradeCostMul(강화 비용 배율),
+    //         sellPriceMul(판매 가격 배율)
+    //   확률: rareUpChance(희귀 이상 +%p, 원래 비율대로 나눔), setChance{등급: %}, mythicChanceMul(신화 확률 배율)
+    //         → 늘어난 만큼 일반 확률에서 뺀다
+    //   합성/판매: mergeRefundChance(재료 1명 돌려받음), doubleMergeChance(두 단계 상승), sellCopyChance(같은 등급 1명 획득)
+    //   기타: bossLifeDamage(보스 출구 도달 시 생명력 감소), monsterSpeedMul(몬스터 이동 속도 배율)
+    list: [
+      // ----- 실버 -----
+      { id: "mercenary",      tier: "silver", name: "용병 계약",        desc: "즉시 100골드",                         effect: { gold: 100 } },
+      { id: "wall",           tier: "silver", name: "단단한 성벽",      desc: "생명력 +5",                            effect: { life: 5 } },
+      { id: "sharpArrows",    tier: "silver", name: "날카로운 화살",    desc: "궁수 공격력 +20%",                     effect: { unitDamage: { archer: 0.2 } } },
+      { id: "frostBoost",     tier: "silver", name: "서리 강화",        desc: "얼음술사 둔화 효과 +10%",              effect: { slowBonus: 0.1 } },
+      { id: "steelArmor",     tier: "silver", name: "강철 갑옷",        desc: "기사 기절 시간 +0.2초",                effect: { stunBonus: 0.2 } },
+      { id: "gunpowder",      tier: "silver", name: "화약 상자",        desc: "폭탄병 폭발 범위 +0.5칸",              effect: { splashBonus: 0.5 } },
+      { id: "smithDiscount",  tier: "silver", name: "대장장이의 할인",  desc: "강화 비용 -15%",                       effect: { upgradeCostMul: 0.85 } },
+      { id: "luckyCoin",      tier: "silver", name: "행운의 동전",      desc: "희귀 이상 소환 확률 +5%",              effect: { rareUpChance: 5 } },
+      { id: "apprentice",     tier: "silver", name: "견습 마법사",      desc: "일반 등급 유닛 공격력 +30%",           effect: { gradeDamage: { common: 0.3 } } },
+      { id: "firstAid",       tier: "silver", name: "응급 처치",        desc: "보스가 출구에 닿았을 때 생명력 감소 -10 → -5", effect: { bossLifeDamage: 5 } },
+      // ----- 골드 -----
+      { id: "royalGrant",     tier: "gold",   name: "왕실 지원금",      desc: "웨이브 골드 영구 +15",                 effect: { waveGold: 15 } },
+      { id: "cheapSummon",    tier: "gold",   name: "할인 소환",        desc: "소환 비용 20 → 17",                    effect: { summonCost: 17 } },
+      { id: "storm",          tier: "gold",   name: "폭풍의 부름",      desc: "번개술사 연쇄 +2마리",                 effect: { chainBonus: 2 } },
+      { id: "warCry",         tier: "gold",   name: "전장의 함성",      desc: "버퍼 효과 2배",                        effect: { bufferMul: 2 } },
+      { id: "sniperTraining", tier: "gold",   name: "저격 훈련",        desc: "저격수 치명타 확률 +15% (피해 3배)",   effect: { critChanceBonus: 0.15, critMul: 3 } },
+      { id: "eternalWinter",  tier: "gold",   name: "영원한 겨울",      desc: "모든 얼음술사 공격에 10% 확률로 1초 얼림", effect: { iceFreezeChance: 0.1, iceFreezeDuration: 1 } },
+      { id: "bossHunter",     tier: "gold",   name: "보스 사냥꾼",      desc: "보스에게 주는 피해 +25%",              effect: { bossDamage: 0.25 } },
+      { id: "heroCall",       tier: "gold",   name: "영웅의 부름",      desc: "영웅 등급 랜덤 유닛 1명 즉시 획득",    effect: { grantUnit: "epic" } },
+      { id: "goblinMerchant", tier: "gold",   name: "고블린 상인",      desc: "유닛 판매 가격 +50%",                  effect: { sellPriceMul: 1.5 } },
+      { id: "skilledMerge",   tier: "gold",   name: "숙련된 합성",      desc: "합성할 때 10% 확률로 재료 1명을 돌려받음", effect: { mergeRefundChance: 0.1 } },
+      // ----- 프리즘 -----
+      { id: "blessing",       tier: "prism",  name: "신의 축복",        desc: "신화 유닛 1명 즉시 획득 (랜덤)",       effect: { grantUnit: "mythic" } },
+      { id: "legendReturn",   tier: "prism",  name: "전설의 귀환",      desc: "전설 등급 랜덤 유닛 1명 즉시 획득",    effect: { grantUnit: "legendary" } },
+      { id: "doubleMerge",    tier: "prism",  name: "이중 합성",        desc: "합성할 때 20% 확률로 두 단계 상승 (최대 전설)", effect: { doubleMergeChance: 0.2 } },
+      { id: "fateDice",       tier: "prism",  name: "운명의 주사위",    desc: "전설 확률 1.5% → 3%, 신화 확률 0.5% → 1% (영구)", effect: { setChance: { legendary: 3, mythic: 1 } } },
+      { id: "archmage",       tier: "prism",  name: "대마법사의 서",    desc: "모든 유닛 공격력 +25%",                effect: { allDamage: 0.25 } },
+      { id: "timeWarp",       tier: "prism",  name: "시간 왜곡",        desc: "모든 몬스터 이동 속도 영구 -15%",      effect: { monsterSpeedMul: 0.85 } },
+      { id: "awaken",         tier: "prism",  name: "각성",             desc: "신화 유닛 공격력 +50%, 특수 능력 쿨타임 -30%", effect: { mythicDamage: 0.5, mythicCooldownMul: 0.7 } },
+      { id: "alchemist",      tier: "prism",  name: "연금술사",         desc: "유닛을 팔 때 15% 확률로 같은 등급 랜덤 유닛 1명 획득", effect: { sellCopyChance: 0.15 } },
+      { id: "gambler",        tier: "prism",  name: "도박사의 계약",    desc: "웨이브 골드 영구 -20, 대신 신화 확률 3배", effect: { waveGold: -20, mythicChanceMul: 3 } },
+      { id: "goldenHand",     tier: "prism",  name: "황금의 손",        desc: "웨이브 골드 2배, 대신 현재 생명력 절반", effect: { waveGoldMul: 2, halveLife: true } },
+    ],
+  },
+
   // ---------- 디버그 ----------
   debug: {
     summonSimCount: 1000, // 소환 확률 시뮬레이션 횟수

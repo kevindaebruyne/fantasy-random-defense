@@ -733,7 +733,7 @@ canvas.addEventListener("mousedown", (e) => {
   if (e.button !== 0) return;
   e.preventDefault(); // 드래그할 때 글자가 선택되지 않게
   mouse = getMousePos(e);
-  if (isGameEnded() || !mouse) return;
+  if (!canAct() || !mouse) return;
 
   const hit = getUnitUnderMouse();
   if (hit) {
@@ -771,7 +771,9 @@ window.addEventListener("mouseup", () => {
   const result = moveUnit(d.fromSlot, d.unit, toSlot);
   if (result.action === "merge") {
     const grade = BALANCE.grades[result.newUnit.grade];
-    showMessage("합성! " + grade.name + " " + getUnitDisplayName(result.newUnit), grade.color);
+    let text = (result.doubled ? "이중 합성! " : "합성! ") + grade.name + " " + getUnitDisplayName(result.newUnit);
+    if (result.refund) text += " · 재료 반환: " + describeGrant(result.refund);
+    showMessage(text, grade.color, result.doubled || result.refund ? BALANCE.messages.boss : BALANCE.messages.normal);
   } else if (result.action === "invalid") {
     showMessage(result.reason);
   }
@@ -802,14 +804,21 @@ const btnCloseInfo = document.getElementById("btnCloseInfo");
 const btnDebugBoss = document.getElementById("btnDebugBoss");
 const btnDebugGold = document.getElementById("btnDebugGold");
 const btnDebugMythic = document.getElementById("btnDebugMythic");
+const btnDebugAugment = document.getElementById("btnDebugAugment");
+const elAugmentOverlay = document.getElementById("augmentOverlay");
+const elAugmentTitle = document.getElementById("augmentTitle");
+const elAugmentCards = document.getElementById("augmentCards");
+const elAugmentItems = document.getElementById("augmentItems");
+const btnReroll = document.getElementById("btnReroll");
 const elShieldStat = document.getElementById("shieldStat");
 const elShield = document.getElementById("shield");
 
 document.getElementById("totalWaves").textContent = BALANCE.wave.totalWaves;
 document.getElementById("slotsTotal").textContent = BALANCE.map.slots.length;
-btnSummon.textContent = "소환 (" + BALANCE.gold.summonCost + "골드)";
+btnSummon.textContent = "소환 (" + getSummonCost() + "골드)";
 
 // 테스트용 버튼은 DEBUG가 true일 때만 보임
+btnDebugAugment.hidden = !DEBUG;
 btnDebugBoss.hidden = !DEBUG;
 btnDebugGold.hidden = !DEBUG;
 btnDebugMythic.hidden = !DEBUG;
@@ -843,7 +852,7 @@ function selectUnit(unit) {
 // 정보창 내용을 바꾸는 값들 (버프, 공격 불가, 강화 레벨). 이 값이 달라지면 정보창을 다시 그린다
 function getInfoKey(unit) {
   if (!unit) return "";
-  return [unit.buff, unit.disabledTime > 0, getUpgradeLevel(unit.grade), unit.killBonus, getSeraphinaBonus()].join("|");
+  return [unit.buff, unit.disabledTime > 0, getUpgradeLevel(unit.grade), unit.killBonus, getSeraphinaBonus(), game.augments.length].join("|");
 }
 let shownInfoKey = "";
 
@@ -866,7 +875,8 @@ function renderInfoPanel() {
     '<span class="info-name" style="color:' + grade.color + '">' + getUnitDisplayName(selectedUnit) + "</span>" +
     '<span>등급 <b style="color:' + grade.color + '">' + grade.name + "</b></span>" +
     "<span>공격력 <b>" + fmt(stats.damage) + "</b>" +
-    (stats.upgradeBonus > 0 ? ' <span class="upgraded">(+' + pct(stats.upgradeBonus) + " 강화)</span>" : "") + "</span>" +
+    (stats.upgradeBonus > 0 ? ' <span class="upgraded">(+' + pct(stats.upgradeBonus) + " 강화)</span>" : "") +
+    (stats.augmentBonus > 0 ? ' <span class="augmented">(+' + pct(stats.augmentBonus) + " 증강)</span>" : "") + "</span>" +
     (selectedUnit.killBonus > 0 ? '<span class="killbonus">처치 보너스 +' + selectedUnit.killBonus + "</span>" : "") +
     (stats.seraphinaBonus > 0 ? '<span class="blessed">성녀의 축복 +' + pct(stats.seraphinaBonus) + "</span>" : "") +
     "<span>공속 <b>" + fmt(stats.attackSpeed) + "</b>/초</span>" +
@@ -901,8 +911,13 @@ function updateHud() {
   }
   btnDebugMythic.disabled = isGameEnded() || getEmptySlots().length === 0;
   btnSummon.disabled = !canSummon();
+  const summonText = "소환 (" + getSummonCost() + "골드)";
+  if (btnSummon.textContent !== summonText) btnSummon.textContent = summonText;
   updateUpgradePanel();
-  btnSell.disabled = isGameEnded();
+  btnSell.disabled = !canAct();
+  btnDebugAugment.disabled = !canAct();
+  renderAugmentOverlay();
+  renderAugmentList();
   btnDebugBoss.disabled = isGameEnded() || game.wave >= BALANCE.wave.totalWaves;
   flushGameEvents();
 
@@ -978,7 +993,11 @@ btnSell.addEventListener("click", () => {
   const name = grade.name + " " + getUnitDisplayName(selectedUnit);
   const price = sellUnit(selectedUnit);
   if (price > 0) {
-    showMessage(name + " 판매 +" + price + "골드", "#ffd76a");
+    if (game.lastSellCopy) {
+      showMessage(name + " 판매 +" + price + "골드 · 연금술사: " + describeGrant(game.lastSellCopy), "#e070ff", BALANCE.messages.boss);
+    } else {
+      showMessage(name + " 판매 +" + price + "골드", "#ffd76a");
+    }
     selectUnit(null);
   }
 });
@@ -1000,6 +1019,78 @@ btnDebugBoss.addEventListener("click", () => {
 btnDebugMythic.addEventListener("click", () => {
   if (!debugSummonMythic()) showMessage("빈 칸이 없습니다");
 });
+
+btnDebugAugment.addEventListener("click", () => debugOpenAugment());
+
+// ---------- 증강 ----------
+
+// 증강 보상으로 받은 유닛 설명 ("희귀 궁수" 또는 "빈 칸이 없어 30골드")
+function describeGrant(r) {
+  const name = BALANCE.grades[r.unit.grade].name + " " + getUnitDisplayName(r.unit);
+  return r.slot ? name + " 획득" : "빈 칸이 없어 " + name + " 대신 " + r.gold + "골드";
+}
+
+// 증강 선택 화면: 선택 상태가 바뀔 때만 카드를 다시 만든다
+let shownChoiceKey = "";
+function renderAugmentOverlay() {
+  const choice = game.augmentChoice;
+  const key = choice ? choice.tier + "|" + choice.cards.join(",") + "|" + choice.rerollsLeft : "";
+  if (key === shownChoiceKey) return;
+  shownChoiceKey = key;
+
+  elAugmentOverlay.hidden = !choice;
+  if (!choice) return;
+
+  // 선택 화면이 열리면 드래그/선택은 취소
+  drag = null;
+  selectUnit(null);
+
+  const tier = BALANCE.augments.tiers[choice.tier];
+  elAugmentTitle.textContent = tier.name + " 증강 선택";
+  elAugmentTitle.style.color = tier.color;
+
+  elAugmentCards.innerHTML = "";
+  for (const id of choice.cards) {
+    const aug = getAugment(id);
+    const card = document.createElement("div");
+    card.className = "aug-card tier-" + aug.tier;
+    card.style.setProperty("--tier-color", tier.color);
+    card.innerHTML =
+      '<div class="aug-tier">' + tier.name + "</div>" +
+      '<div class="aug-name">' + aug.name + "</div>" +
+      '<div class="aug-desc">' + aug.desc + "</div>";
+    card.addEventListener("click", () => chooseAugment(id));
+    elAugmentCards.appendChild(card);
+  }
+
+  btnReroll.textContent = "새로고침 (" + choice.rerollsLeft + "회 남음)";
+  btnReroll.disabled = choice.rerollsLeft <= 0;
+}
+
+btnReroll.addEventListener("click", () => rerollAugments());
+
+// 화면 옆 고른 증강 목록 (마우스를 올리면 효과 설명)
+let shownAugmentKey = null;
+function renderAugmentList() {
+  const key = game.augments.join(",");
+  if (key === shownAugmentKey) return;
+  shownAugmentKey = key;
+
+  elAugmentItems.innerHTML = "";
+  if (game.augments.length === 0) {
+    elAugmentItems.innerHTML = '<span class="muted">아직 없음</span>';
+    return;
+  }
+  for (const id of game.augments) {
+    const aug = getAugment(id);
+    const chip = document.createElement("div");
+    chip.className = "aug-chip";
+    chip.style.setProperty("--tier-color", BALANCE.augments.tiers[aug.tier].color);
+    chip.textContent = aug.name;
+    chip.title = "[" + BALANCE.augments.tiers[aug.tier].name + "] " + aug.desc;
+    elAugmentItems.appendChild(chip);
+  }
+}
 
 btnDebugGold.addEventListener("click", () => {
   debugAddGold();

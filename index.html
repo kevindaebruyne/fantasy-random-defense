@@ -18,8 +18,24 @@
       <div class="stat" id="shieldStat" hidden>🛡️ 보호막 <span id="shield">준비</span></div>
     </div>
 
-    <!-- 게임 화면 -->
-    <canvas id="gameCanvas"></canvas>
+    <!-- 게임 화면 + 옆에 고른 증강 목록 -->
+    <div id="stage">
+      <div id="canvasWrap">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- 증강 선택 화면 (보스 처치 후, 게임이 멈춤) -->
+        <div id="augmentOverlay" hidden>
+          <div id="augmentTitle"></div>
+          <div id="augmentCards"></div>
+          <button id="btnReroll">새로고침</button>
+        </div>
+      </div>
+
+      <div id="augmentList">
+        <div class="aug-list-title">증강</div>
+        <div id="augmentItems"><span class="muted">아직 없음</span></div>
+      </div>
+    </div>
 
     <!-- 소환 + 등급별 강화 -->
     <div id="shop">
@@ -35,6 +51,7 @@
       <button id="btnDebugBoss" class="debug" hidden>다음 보스로 건너뛰기</button>
       <button id="btnDebugGold" class="debug" hidden>골드 +1000</button>
       <button id="btnDebugMythic" class="debug" hidden>신화 소환</button>
+      <button id="btnDebugAugment" class="debug" hidden>증강 선택 열기</button>
       <span id="message"></span>
     </div>
 

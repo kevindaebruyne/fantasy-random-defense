@@ -9,6 +9,7 @@
 // 7단계: 몬스터 종류 (빠른, 방어형, 엘리트) + 보스 4종 (제한 시간, 특수 능력)
 // 8단계: 등급별 강화 (레벨당 그 등급 공격력 +10%)
 // 9단계: 신화 5종 능력 (브레스/화상, 시간 정지, 처치 보너스, 전체 버프/보호막, 즉사)
+// 10단계: 증강 시스템 (보스 처치 후 3장 중 선택, 새로고침, 프리즘 보정, 증강 30개)
 // =============================================
 
 // 한 칸에 2명이 있을 때 두 유닛이 칸 중앙에서 좌우로 떨어진 거리 (칸)
@@ -32,6 +33,10 @@ const game = {
   bossTimer: 0,      // 보스 제한 시간 남은 초
   finalBossKilled: false, // 마지막 웨이브 보스를 잡았는지 (클리어 조건)
   shieldsUsed: 0,    // 이번 웨이브에 쓴 세라피나 보호막 수
+  augments: [],      // 고른 증강 id 목록
+  augmentChoice: null, // 증강 선택 중이면 { tier, cards: [id], rerollsLeft } (이때 게임은 멈춤)
+  prismOffered: false, // 프리즘 증강이 한 번이라도 나왔는지 (프리즘 보정용)
+  lastSellCopy: null,  // 마지막 판매에서 연금술사로 받은 결과
   events: [],        // 화면에 띄울 알림 [{ text, color, duration }] (ui.js가 꺼내 감)
   isGameOver: false,
   gameOverReason: "",
@@ -57,6 +62,10 @@ function resetGame() {
   game.bossTimer = 0;
   game.finalBossKilled = false;
   game.shieldsUsed = 0;
+  game.augments = [];
+  game.augmentChoice = null;
+  game.prismOffered = false;
+  game.lastSellCopy = null;
   game.events = [];
   game.isGameOver = false;
   game.gameOverReason = "";
@@ -66,6 +75,11 @@ function resetGame() {
 // 게임이 끝났는지 (패배 또는 클리어)
 function isGameEnded() {
   return game.isGameOver || game.isCleared;
+}
+
+// 플레이어가 조작할 수 있는지 (게임 진행 중 + 증강 선택 중이 아님)
+function canAct() {
+  return !isGameEnded() && !game.augmentChoice;
 }
 
 // 화면 알림 추가 (ui.js가 매 프레임 꺼내서 표시)
@@ -99,10 +113,11 @@ function getWaveHp(wave) {
   return Math.round(BALANCE.wave.baseHp * Math.pow(BALANCE.wave.hpGrowth, wave - 1));
 }
 
-// 웨이브 시작 시 받는 고정 골드
+// 웨이브 시작 시 받는 고정 골드: (구간 골드 + 증강 추가) × 증강 배율, 최소 0
 function getWaveGold(wave) {
   const entry = BALANCE.gold.waveGold.find((g) => wave >= g.from && wave <= g.to);
-  return entry ? entry.gold : 0;
+  const base = entry ? entry.gold : 0;
+  return Math.max(0, Math.round((base + sumAug("waveGold")) * mulAug("waveGoldMul")));
 }
 
 // 그 웨이브의 보스 종류 (보스 웨이브가 아니면 null)
@@ -137,7 +152,7 @@ function buildSpawnList(wave) {
 
 // 다음 웨이브를 시작할 수 있는지
 function canStartNextWave() {
-  return !isGameEnded() && !game.waveActive && game.wave < BALANCE.wave.totalWaves;
+  return canAct() && !game.waveActive && game.wave < BALANCE.wave.totalWaves;
 }
 
 // 다음 웨이브 시작: 웨이브 골드 지급 + 몬스터 출발
@@ -230,7 +245,7 @@ function getMonsterSpeed(m) {
   // 고대 드래곤 분노: 체력이 낮으면 빨라짐
   const a = getMonsterData(m).ability;
   if (a && a.enrageBelow && m.hp / m.maxHp <= a.enrageBelow) speed *= a.enrageSpeedMul;
-  return speed;
+  return speed * mulAug("monsterSpeedMul"); // 시간 왜곡 증강
 }
 
 // 상태 이상 시간 줄이기
@@ -286,6 +301,7 @@ function getDamageTakenMul(m) {
 // source: 피해를 준 유닛 (레온하르트 처치 보너스용, 없으면 null)
 function dealDamage(m, amount, source = null) {
   if (m.gone) return;
+  if (isBoss(m)) amount *= 1 + sumAug("bossDamage"); // 보스 사냥꾼 증강
   m.hp -= amount * getDamageTakenMul(m);
   if (m.hp <= 0) {
     killMonster(m, source);
@@ -309,16 +325,23 @@ function monsterEscaped(m) {
   m.gone = true;
   if (isBoss(m)) m.escaped = true;
 
+  // 생명력 감소량 (응급 처치 증강이면 보스는 줄어듦)
+  let lifeDamage = data.lifeDamage;
+  if (isBoss(m)) {
+    const reduced = getAugmentEffects().filter((e) => e.bossLifeDamage !== undefined).map((e) => e.bossLifeDamage);
+    if (reduced.length > 0) lifeDamage = Math.min(lifeDamage, ...reduced);
+  }
+
   if (isShieldReady()) {
     game.shieldsUsed += 1;
     addEffect({ type: "text", text: "🛡️ 보호막!", x: m.x - 0.5, y: m.y - 0.6, color: "#fff3a0", time: BALANCE.effects.text * 2 });
-    pushEvent("성녀의 보호막이 생명력 -" + data.lifeDamage + "을(를) 막았습니다", "#fff3a0", BALANCE.messages.boss);
+    pushEvent("성녀의 보호막이 생명력 -" + lifeDamage + "을(를) 막았습니다", "#fff3a0", BALANCE.messages.boss);
     return;
   }
 
-  game.life -= data.lifeDamage;
+  game.life -= lifeDamage;
   if (isBoss(m)) {
-    pushEvent(data.name + "이(가) 출구에 도달했습니다! 생명력 -" + data.lifeDamage, "#ff5a5a", BALANCE.messages.boss);
+    pushEvent(data.name + "이(가) 출구에 도달했습니다! 생명력 -" + lifeDamage, "#ff5a5a", BALANCE.messages.boss);
   }
 }
 
@@ -361,7 +384,8 @@ function onMonsterKilled(m, source = null) {
       game.finalBossKilled = true;
       pushEvent(data.name + " 처치!", "#ffd76a", BALANCE.messages.boss);
     } else {
-      pushEvent(data.name + " 처치! 증강 선택 (준비 중)", "#ffd76a", BALANCE.messages.boss);
+      pushEvent(data.name + " 처치! 증강을 선택하세요", "#ffd76a", BALANCE.messages.boss);
+      openAugmentChoice();
     }
     return;
   }
@@ -441,11 +465,127 @@ function updateBoss(dt) {
   }
 }
 
+// ---------- 증강 ----------
+
+function getAugment(id) {
+  return BALANCE.augments.list.find((a) => a.id === id);
+}
+
+// 고른 증강들의 효과 목록
+function getAugmentEffects() {
+  return game.augments.map((id) => getAugment(id).effect);
+}
+
+// 고른 증강들의 효과 값 더하기 / 곱하기 / 가장 큰 값 (없으면 0 / 1 / 0)
+function sumAug(key) {
+  return getAugmentEffects().reduce((sum, e) => sum + (typeof e[key] === "number" ? e[key] : 0), 0);
+}
+function mulAug(key) {
+  return getAugmentEffects().reduce((mul, e) => mul * (typeof e[key] === "number" ? e[key] : 1), 1);
+}
+function maxAug(key) {
+  return getAugmentEffects().reduce((max, e) => Math.max(max, typeof e[key] === "number" ? e[key] : 0), 0);
+}
+
+// 유닛 공격력 증강 합 (전체 + 종류별 + 등급별 + 신화)
+function getAugmentDamageBonus(unit) {
+  let bonus = 0;
+  for (const e of getAugmentEffects()) {
+    if (e.allDamage) bonus += e.allDamage;
+    if (e.unitDamage && unit.grade !== "mythic" && e.unitDamage[unit.type]) bonus += e.unitDamage[unit.type];
+    if (e.gradeDamage && e.gradeDamage[unit.grade]) bonus += e.gradeDamage[unit.grade];
+    if (e.mythicDamage && unit.grade === "mythic") bonus += e.mythicDamage;
+  }
+  return bonus;
+}
+
+// 증강 등급 뽑기 (실버/골드/프리즘). 정해진 웨이브까지 프리즘이 한 번도 없었으면 프리즘 확정
+function rollAugmentTier() {
+  const cfg = BALANCE.augments;
+  if (!game.prismOffered && game.wave >= cfg.prismGuaranteeWave) return "prism";
+  const entries = Object.entries(cfg.tierChance);
+  const total = entries.reduce((s, [, c]) => s + c, 0);
+  let roll = Math.random() * total;
+  for (const [tier, c] of entries) {
+    roll -= c;
+    if (roll < 0) return tier;
+  }
+  return entries[entries.length - 1][0];
+}
+
+// 그 등급에서 카드 뽑기: 이미 고른 증강과 exclude(방금 본 카드)는 빼고 무작위
+// 후보가 모자라면 방금 본 카드로 채움 (이미 고른 증강은 절대 안 나옴)
+function drawAugmentCards(tier, exclude = []) {
+  const count = BALANCE.augments.choiceCount;
+  const available = BALANCE.augments.list.filter((a) => a.tier === tier && !game.augments.includes(a.id));
+  const fresh = shuffle(available.filter((a) => !exclude.includes(a.id)));
+  const seen = shuffle(available.filter((a) => exclude.includes(a.id)));
+  return [...fresh, ...seen].slice(0, count).map((a) => a.id);
+}
+
+// 증강 선택 화면 열기 (게임이 멈춤)
+function openAugmentChoice() {
+  const tier = rollAugmentTier();
+  if (tier === "prism") game.prismOffered = true;
+  game.augmentChoice = {
+    tier,
+    cards: drawAugmentCards(tier),
+    rerollsLeft: BALANCE.augments.rerolls,
+  };
+}
+
+// 전체 새로고침: 등급은 그대로, 방금 본 3장은 빼고 다시 뽑기
+function rerollAugments() {
+  const choice = game.augmentChoice;
+  if (!choice || choice.rerollsLeft <= 0) return false;
+  choice.cards = drawAugmentCards(choice.tier, choice.cards);
+  choice.rerollsLeft -= 1;
+  return true;
+}
+
+// 증강 고르기: 효과 적용 후 선택 화면 닫기 (게임 재개)
+function chooseAugment(id) {
+  const choice = game.augmentChoice;
+  if (!choice || !choice.cards.includes(id)) return false;
+  game.augments.push(id);
+  game.augmentChoice = null;
+  applyInstantAugment(getAugment(id));
+  return true;
+}
+
+// 고르는 즉시 일어나는 효과 (골드, 생명력, 유닛 획득, 생명력 절반)
+// 나머지 효과는 getUnitStats, getAbility 등에서 고른 증강 목록을 보고 계산한다
+function applyInstantAugment(aug) {
+  const e = aug.effect;
+  const tierColor = BALANCE.augments.tiers[aug.tier].color;
+  if (e.gold) game.gold += e.gold;
+  if (e.life) game.life += e.life;
+  if (e.halveLife) game.life = Math.max(1, Math.floor(game.life / 2));
+  if (e.grantUnit) {
+    const r = grantRandomUnit(e.grantUnit);
+    const name = BALANCE.grades[r.unit.grade].name + " " + getUnitDisplayName(r.unit);
+    if (r.slot) {
+      if (r.unit.grade !== "mythic") pushEvent(aug.name + ": " + name + " 획득!", tierColor);
+    } else {
+      pushEvent(aug.name + ": 빈 칸이 없어 " + name + " 대신 " + r.gold + "골드 획득", tierColor);
+    }
+    return;
+  }
+  pushEvent("증강 획득: " + aug.name, tierColor);
+}
+
 // ---------- 테스트용 (DEBUG) ----------
+
+// 증강 선택 화면 바로 열기
+function debugOpenAugment() {
+  if (!canAct()) return false;
+  openAugmentChoice();
+  return true;
+}
 
 // 다음 보스 웨이브 바로 앞으로 건너뛰기 (지금 웨이브 몬스터는 정리)
 function debugSkipToNextBoss() {
-  if (isGameEnded()) return false;
+  if (!canAct()) return false;
   const next = Object.keys(BALANCE.boss.waves).map(Number).sort((a, b) => a - b).find((w) => w > game.wave);
   if (!next) return false;
   game.wave = next - 1;
@@ -464,7 +604,7 @@ function debugAddGold() {
 
 // 빈 칸에 랜덤 신화 1명 (골드 소모 없음). 빈 칸이 없으면 null
 function debugSummonMythic() {
-  if (isGameEnded()) return null;
+  if (!canAct()) return null;
   const empty = getEmptySlots();
   if (empty.length === 0) return null;
   const unit = createUnit(rollUnitType("mythic"), "mythic");
@@ -606,12 +746,54 @@ function createUnit(typeKey, gradeKey) {
 }
 
 // 유닛의 특수 능력 수치 (일반·희귀 = normal, 영웅 = epic, 전설 = legendary, 신화 = 종류별 고유 능력)
+// 증강으로 바뀐 수치까지 반영한 사본을 돌려준다 (원본 balance.js 데이터는 바꾸지 않음)
 function getAbility(unit) {
-  if (unit.grade === "mythic") return BALANCE.mythicUnits[unit.type].ability;
-  const tiers = BALANCE.units[unit.type].ability;
-  if (unit.grade === "legendary") return tiers.legendary;
-  if (unit.grade === "epic") return tiers.epic;
-  return tiers.normal;
+  let base;
+  if (unit.grade === "mythic") {
+    base = BALANCE.mythicUnits[unit.type].ability;
+  } else {
+    const tiers = BALANCE.units[unit.type].ability;
+    base = unit.grade === "legendary" ? tiers.legendary : unit.grade === "epic" ? tiers.epic : tiers.normal;
+  }
+  if (game.augments.length === 0) return base;
+
+  const a = { ...base };
+  if (unit.grade === "mythic") {
+    if (a.stopInterval) a.stopInterval *= mulAug("mythicCooldownMul");
+    return a;
+  }
+  switch (unit.type) {
+    case "ice": {
+      a.slow += sumAug("slowBonus");
+      const extraFreeze = sumAug("iceFreezeChance");
+      if (extraFreeze > 0) {
+        a.freezeChance = (a.freezeChance || 0) + extraFreeze;
+        a.freezeDuration = a.freezeDuration || maxAug("iceFreezeDuration");
+      }
+      break;
+    }
+    case "knight":
+      a.stun += sumAug("stunBonus");
+      break;
+    case "bomber":
+      a.splash += sumAug("splashBonus");
+      break;
+    case "lightning":
+      a.chain += sumAug("chainBonus");
+      break;
+    case "buffer":
+      a.buffBonus *= mulAug("bufferMul");
+      break;
+    case "sniper": {
+      const extraCrit = sumAug("critChanceBonus");
+      if (extraCrit > 0) {
+        a.critChance = (a.critChance || 0) + extraCrit;
+        a.critMul = a.critMul || maxAug("critMul");
+      }
+      break;
+    }
+  }
+  return a;
 }
 
 // 유닛의 종류 데이터 (신화는 mythicUnits, 나머지는 units에서)
@@ -627,22 +809,24 @@ function getUnitDisplayName(unit) {
 }
 
 // 유닛의 실제 능력치
-// 공격력: (기본 + 레온하르트 처치 보너스) × 등급 배율(신화는 1) × (1 + 강화) × (1 + 버프) × (1 + 세라피나)
+// 공격력: (기본 + 레온하르트 처치 보너스) × 등급 배율(신화는 1) × (1 + 강화) × (1 + 버프) × (1 + 세라피나) × (1 + 증강)
 // 공속:   기본 × (1 + 능력 공속 증가) × (1 + 버프)
-// upgradeBonus / seraphinaBonus: 정보창 표시용
+// upgradeBonus / seraphinaBonus / augmentBonus: 정보창 표시용
 function getUnitStats(unit) {
   const data = getUnitData(unit);
   const ability = getAbility(unit);
   const mul = unit.grade === "mythic" ? 1 : BALANCE.grades[unit.grade].statMul;
   const upgradeBonus = getUpgradeBonus(unit.grade);
   const seraphinaBonus = getSeraphinaBonus();
+  const augmentBonus = getAugmentDamageBonus(unit);
   const buff = unit.buff || 0;
   return {
-    damage: (data.damage + (unit.killBonus || 0)) * mul * (1 + upgradeBonus) * (1 + buff) * (1 + seraphinaBonus),
+    damage: (data.damage + (unit.killBonus || 0)) * mul * (1 + upgradeBonus) * (1 + buff) * (1 + seraphinaBonus) * (1 + augmentBonus),
     attackSpeed: data.attackSpeed * (1 + (ability.attackSpeedBonus || 0)) * (1 + buff),
     range: data.range,
     upgradeBonus,
     seraphinaBonus,
+    augmentBonus,
   };
 }
 
@@ -657,9 +841,10 @@ function getUpgradeBonus(gradeKey) {
   return getUpgradeLevel(gradeKey) * BALANCE.upgrade.damagePerLevel;
 }
 
-// 다음 강화 비용: 50 + 현재 레벨 × 30
+// 다음 강화 비용: (50 + 현재 레벨 × 30) × 증강 할인 (반올림)
 function getUpgradeCost(gradeKey) {
-  return BALANCE.upgrade.baseCost + getUpgradeLevel(gradeKey) * BALANCE.upgrade.costPerLevel;
+  const base = BALANCE.upgrade.baseCost + getUpgradeLevel(gradeKey) * BALANCE.upgrade.costPerLevel;
+  return Math.round(base * mulAug("upgradeCostMul"));
 }
 
 function isUpgradeMaxed(gradeKey) {
@@ -667,7 +852,7 @@ function isUpgradeMaxed(gradeKey) {
 }
 
 function canUpgrade(gradeKey) {
-  return !isGameEnded() && !isUpgradeMaxed(gradeKey) && game.gold >= getUpgradeCost(gradeKey);
+  return canAct() && !isUpgradeMaxed(gradeKey) && game.gold >= getUpgradeCost(gradeKey);
 }
 
 // 강화: 골드를 쓰고 레벨 +1. 성공하면 새 레벨, 실패하면 0
@@ -681,16 +866,45 @@ function upgradeGrade(gradeKey) {
 
 // ---------- 소환 ----------
 
-// 확률표(grades의 chance)에 따라 등급 하나를 뽑는다
+// 지금 소환 확률표 {등급: %} - 증강으로 늘어난 만큼 일반 확률에서 뺀다
+// 순서: 운명의 주사위(값 지정) → 도박사의 계약(신화 배율) → 행운의 동전(희귀 이상 +%p, 원래 비율대로 나눔)
+function getSummonChances() {
+  const chances = {};
+  for (const [key, g] of Object.entries(BALANCE.grades)) chances[key] = g.chance;
+
+  for (const e of getAugmentEffects()) {
+    if (e.setChance) Object.assign(chances, e.setChance);
+  }
+  chances.mythic *= mulAug("mythicChanceMul");
+
+  const rareUp = sumAug("rareUpChance");
+  if (rareUp > 0) {
+    const upper = Object.keys(chances).filter((k) => k !== "common");
+    const upperTotal = upper.reduce((s, k) => s + chances[k], 0);
+    for (const k of upper) chances[k] += rareUp * (chances[k] / upperTotal);
+  }
+
+  const others = Object.keys(chances).filter((k) => k !== "common").reduce((s, k) => s + chances[k], 0);
+  chances.common = Math.max(0, 100 - others);
+  return chances;
+}
+
+// 확률표에 따라 등급 하나를 뽑는다
 function rollGrade() {
-  const entries = Object.entries(BALANCE.grades);
-  const total = entries.reduce((sum, [, g]) => sum + g.chance, 0);
+  const entries = Object.entries(getSummonChances());
+  const total = entries.reduce((sum, [, c]) => sum + c, 0);
   let roll = Math.random() * total;
-  for (const [key, g] of entries) {
-    roll -= g.chance;
+  for (const [key, c] of entries) {
+    roll -= c;
     if (roll < 0) return key;
   }
   return entries[entries.length - 1][0]; // 소수점 오차 대비
+}
+
+// 소환 비용 (할인 소환 증강이면 그 값)
+function getSummonCost() {
+  const costs = getAugmentEffects().filter((e) => e.summonCost !== undefined).map((e) => e.summonCost);
+  return costs.length > 0 ? Math.min(...costs) : BALANCE.gold.summonCost;
 }
 
 // 등급에 맞는 유닛 종류를 랜덤으로 뽑는다
@@ -721,9 +935,28 @@ function findSummonSlot(gradeKey) {
 
 // 소환 버튼을 누를 수 있는지: 게임 진행 중 + 골드 충분 + 빈 칸이나 덜 찬 칸이 있음
 function canSummon() {
-  return !isGameEnded()
-    && game.gold >= BALANCE.gold.summonCost
+  return canAct()
+    && game.gold >= getSummonCost()
     && game.slots.some((s) => s.units.length === 0 || hasRoomForSameGrade(s));
+}
+
+// 유닛 1명을 받아서 배치 (증강 보상 등). 놓을 칸이 없으면 판매 가격만큼 골드로 지급
+// 결과: { unit, slot } (slot이 null이면 골드로 받음, gold에 받은 양)
+function grantUnit(unit) {
+  const slot = findSummonSlot(unit.grade);
+  if (!slot) {
+    const gold = getSellPrice(unit);
+    game.gold += gold;
+    return { unit, slot: null, gold };
+  }
+  slot.units.push(unit);
+  if (unit.grade === "mythic") announceMythic(unit);
+  return { unit, slot, gold: 0 };
+}
+
+// 그 등급의 랜덤 유닛 1명 받기
+function grantRandomUnit(gradeKey) {
+  return grantUnit(createUnit(rollUnitType(gradeKey), gradeKey));
 }
 
 // 소환: 등급/종류 뽑기 → 넣을 칸 찾기 → 골드 소모 후 배치
@@ -736,7 +969,7 @@ function summonUnit() {
   const slot = findSummonSlot(gradeKey);
   if (!slot) return { unit, slot: null };
 
-  game.gold -= BALANCE.gold.summonCost;
+  game.gold -= getSummonCost();
   slot.units.push(unit);
   if (gradeKey === "mythic") announceMythic(unit);
   return { unit, slot };
@@ -757,6 +990,7 @@ function removeFromSlot(slot, unit) {
 // action: "none" (제자리) | "move" (이동) | "merge" (합성) | "invalid" (불가, reason에 이유)
 function getDropResult(fromSlot, unit, toSlot) {
   if (isGameEnded()) return { action: "invalid", reason: "게임이 끝났습니다" };
+  if (game.augmentChoice) return { action: "invalid", reason: "증강을 먼저 선택하세요" };
   if (fromSlot === toSlot) return { action: "none" };
 
   const others = toSlot.units;
@@ -778,6 +1012,7 @@ function getDropResult(fromSlot, unit, toSlot) {
 
 // 유닛을 다른 칸으로 옮긴다. 같은 등급이 꽉 찬 칸이면 합성 → 다음 등급 랜덤 유닛 1명
 // 결과는 getDropResult와 같고, 합성이면 newUnit에 새 유닛이 들어 있다
+// 증강: doubled (이중 합성으로 두 단계 상승), refund (숙련된 합성으로 돌려받은 재료, grantUnit 결과)
 function moveUnit(fromSlot, unit, toSlot) {
   const result = getDropResult(fromSlot, unit, toSlot);
 
@@ -785,28 +1020,53 @@ function moveUnit(fromSlot, unit, toSlot) {
     removeFromSlot(fromSlot, unit);
     toSlot.units.push(unit);
   } else if (result.action === "merge") {
+    const materials = [...toSlot.units, unit];
     removeFromSlot(fromSlot, unit);
-    const nextGrade = BALANCE.grades[unit.grade].mergeInto;
+
+    // 이중 합성: 확률로 한 단계 더 (최대 전설 = 더 합성 안 되는 등급에서 멈춤)
+    let nextGrade = BALANCE.grades[unit.grade].mergeInto;
+    const doubleChance = sumAug("doubleMergeChance");
+    if (doubleChance > 0 && BALANCE.grades[nextGrade].mergeInto && Math.random() < doubleChance) {
+      nextGrade = BALANCE.grades[nextGrade].mergeInto;
+      result.doubled = true;
+    }
+
     const newUnit = createUnit(rollUnitType(nextGrade), nextGrade);
     toSlot.units = [newUnit];
     result.newUnit = newUnit;
+
+    // 숙련된 합성: 확률로 재료 1명을 돌려받음 (칸이 없으면 판매 가격만큼 골드)
+    const refundChance = sumAug("mergeRefundChance");
+    if (refundChance > 0 && Math.random() < refundChance) {
+      const material = pickRandom(materials);
+      result.refund = grantUnit(createUnit(material.type, material.grade));
+    }
   }
   return result;
 }
 
+// 판매 가격 (고블린 상인 증강이면 배율, 반올림)
 function getSellPrice(unit) {
-  return BALANCE.grades[unit.grade].sellPrice;
+  return Math.round(BALANCE.grades[unit.grade].sellPrice * mulAug("sellPriceMul"));
 }
 
-// 판매: 칸에서 빼고 골드 지급. 받은 골드를 돌려준다 (실패하면 0)
+// 판매: 칸에서 빼고 골드 지급
+// 결과: 받은 골드 (실패하면 0). 연금술사 증강으로 유닛을 받으면 game.lastSellCopy에 grantUnit 결과
 function sellUnit(unit) {
-  if (isGameEnded()) return 0;
+  game.lastSellCopy = null;
+  if (!canAct()) return 0;
   const slot = findSlotOfUnit(unit);
   if (!slot) return 0;
 
   removeFromSlot(slot, unit);
   const price = getSellPrice(unit);
   game.gold += price;
+
+  // 연금술사: 확률로 같은 등급 랜덤 유닛 1명 (칸이 없으면 판매 가격만큼 골드)
+  const copyChance = sumAug("sellCopyChance");
+  if (copyChance > 0 && Math.random() < copyChance) {
+    game.lastSellCopy = grantRandomUnit(unit.grade);
+  }
   return price;
 }
 
@@ -833,12 +1093,13 @@ function simulateSummons(n = BALANCE.debug.summonSimCount) {
     typeCount[name] = (typeCount[name] || 0) + 1;
   }
 
+  const chances = getSummonChances(); // 증강이 반영된 지금 확률
   console.log("===== 소환 확률 시뮬레이션 (" + n + "번) =====");
   console.table(Object.entries(BALANCE.grades).map(([key, g]) => ({
     등급: g.name,
     횟수: gradeCount[key],
     "실제(%)": (gradeCount[key] / n * 100).toFixed(1),
-    "설정(%)": g.chance,
+    "설정(%)": Math.round(chances[key] * 100) / 100,
   })));
   console.table(Object.entries(typeCount).map(([name, count]) => ({ 유닛: name, 횟수: count })));
   return gradeCount;
@@ -1089,6 +1350,7 @@ function updateEffects(dt) {
 // 매 프레임 호출: dt = 지난 프레임부터 흐른 시간(초)
 function updateGame(dt) {
   if (isGameEnded()) return;
+  if (game.augmentChoice) return; // 증강 선택 중에는 멈춤
 
   // 1) 몬스터 등장 (목록 앞에서부터)
   if (game.spawnQueue.length > 0) {

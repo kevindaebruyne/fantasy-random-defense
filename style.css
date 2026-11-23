@@ -131,6 +131,157 @@ button.debug:hover {
   user-select: none;
 }
 
+/* ---------- 게임 화면 + 증강 목록 ---------- */
+#stage {
+  display: flex;
+  gap: 10px;
+}
+
+#canvasWrap {
+  position: relative;
+}
+
+#augmentList {
+  width: 130px;
+  padding: 8px;
+  background: #2a2d40;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+#augmentList .aug-list-title {
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: bold;
+  color: #a8acc4;
+}
+
+#augmentItems {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+#augmentItems .muted {
+  color: #6a6e88;
+}
+
+/* 고른 증강 한 줄 (마우스를 올리면 title로 효과 설명) */
+.aug-chip {
+  padding: 4px 6px;
+  border-left: 4px solid var(--tier-color);
+  border-radius: 4px;
+  background: #1f2232;
+  color: var(--tier-color);
+  font-weight: bold;
+  cursor: help;
+}
+
+/* ---------- 증강 선택 화면 ---------- */
+#augmentOverlay {
+  position: absolute;
+  inset: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: rgba(8, 9, 16, 0.82);
+  border-radius: 4px;
+}
+
+#augmentOverlay[hidden] {
+  display: none;
+}
+
+#augmentTitle {
+  font-size: 26px;
+  font-weight: bold;
+}
+
+#augmentCards {
+  display: flex;
+  gap: 16px;
+}
+
+.aug-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 210px;
+  min-height: 170px;
+  padding: 16px;
+  border: 3px solid var(--tier-color);
+  border-radius: 12px;
+  background: #1f2232;
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.aug-card:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 0 18px var(--tier-color);
+}
+
+.aug-card .aug-tier {
+  font-size: 12px;
+  font-weight: bold;
+  color: var(--tier-color);
+}
+
+.aug-card .aug-name {
+  font-size: 20px;
+  font-weight: bold;
+  color: #fff;
+}
+
+.aug-card .aug-desc {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #d8dcf0;
+}
+
+/* 실버: 은색 */
+.aug-card.tier-silver {
+  background: linear-gradient(160deg, #3a3f50, #1f2232 60%);
+}
+
+/* 골드: 금색 */
+.aug-card.tier-gold {
+  background: linear-gradient(160deg, #5a4a1a, #1f2232 60%);
+}
+
+/* 프리즘: 무지개 테두리가 흐름 */
+.aug-card.tier-prism {
+  border-color: transparent;
+  background:
+    linear-gradient(#24203a, #1f2232) padding-box,
+    linear-gradient(90deg, #ff5a5a, #ffc83a, #7ad46a, #3d8bff, #b04dff, #ff5a5a) border-box;
+  background-size: 100% 100%, 300% 100%;
+  animation: prism-flow 3s linear infinite;
+}
+
+@keyframes prism-flow {
+  from { background-position: 0 0, 0% 0; }
+  to   { background-position: 0 0, 300% 0; }
+}
+
+.aug-card.tier-prism .aug-tier {
+  background: linear-gradient(90deg, #ff5a5a, #ffc83a, #7ad46a, #3d8bff, #b04dff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+#btnReroll {
+  background: #8a93b8;
+}
+
+#infoContent .augmented {
+  font-size: 13px;
+  color: #e070ff;
+}
+
 /* 유닛 정보창: 높이를 고정해 선택/해제할 때 화면이 들썩이지 않게 */
 #infoPanel {
   display: flex;
