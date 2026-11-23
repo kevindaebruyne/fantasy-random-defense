@@ -200,6 +200,20 @@ function drawUnitIcon(unit, x, y, scale) {
   ctx.fillStyle = "#fff";
   ctx.fillText(data.symbol, x, y + 1);
 
+  // 공격 불가 상태: 회색으로 덮고 원인별 색 테두리 + 표시
+  if (unit.disabledTime > 0) {
+    const look = DISABLED_LOOKS[unit.disabledKind] || DISABLED_LOOKS.freeze;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(90, 90, 90, 0.6)";
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = look.color;
+    ctx.stroke();
+    ctx.font = Math.round(14 * Math.max(scale, 0.8)) + "px sans-serif";
+    ctx.fillText(look.icon, x + radius * 0.75, y - radius * 0.75);
+  }
+
   // 선택된 유닛은 흰 링
   if (unit === selectedUnit) {
     ctx.beginPath();
@@ -209,6 +223,13 @@ function drawUnitIcon(unit, x, y, scale) {
     ctx.stroke();
   }
 }
+
+// 공격 불가 원인별 모양 (얼음 거인 얼림, 리치 저주, 드래곤 화염)
+const DISABLED_LOOKS = {
+  freeze: { color: "#8fd8ff", icon: "❄", name: "얼림" },
+  curse:  { color: "#c89bff", icon: "💀", name: "저주" },
+  burn:   { color: "#ff8a3a", icon: "🔥", name: "화염" },
+};
 
 // 칸 위의 유닛들 (드래그 중인 유닛은 제자리에 흐리게)
 function drawUnits() {
@@ -256,24 +277,59 @@ function drawStar(cx, cy, r) {
   ctx.fill();
 }
 
+// 몬스터 모양 경로 만들기 (원 / 사각형 / 마름모)
+function traceShape(shape, px, py, r) {
+  ctx.beginPath();
+  if (shape === "square") {
+    ctx.rect(px - r * 0.9, py - r * 0.9, r * 1.8, r * 1.8);
+  } else if (shape === "diamond") {
+    ctx.moveTo(px, py - r * 1.15);
+    ctx.lineTo(px + r * 1.15, py);
+    ctx.lineTo(px, py + r * 1.15);
+    ctx.lineTo(px - r * 1.15, py);
+    ctx.closePath();
+  } else {
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+  }
+}
+
 function drawMonsters() {
   const now = performance.now();
   for (const m of game.monsters) {
-    const type = BALANCE.monsters[m.type];
+    const type = getMonsterData(m);
     const px = m.x * TILE;
     const py = m.y * TILE;
     const radius = type.radius * TILE;
     const slowed = getSlowAmount(m) > 0;
     const frozen = m.freezeTime > 0;
+    const boss = isBoss(m);
+
+    // 보스: 빨간 바깥 링 (체력이 낮아 분노/갑옷이 켜지면 깜빡임)
+    if (boss) {
+      ctx.beginPath();
+      ctx.arc(px, py, radius + 5, 0, Math.PI * 2);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = getDamageTakenMul(m) < 1 || getMonsterSpeed(m) > m.speed
+        ? "rgba(255, 60, 60, " + (0.5 + 0.5 * Math.sin(now / 100)) + ")"
+        : "#ff3c3c";
+      ctx.stroke();
+    }
 
     // 몸체: 얼림 = 하얀 하늘색, 둔화 = 파란색
-    ctx.beginPath();
-    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    traceShape(type.shape, px, py, radius);
     ctx.fillStyle = frozen ? "#d4f4ff" : slowed ? "#4a8fe8" : type.color;
     ctx.fill();
     ctx.lineWidth = frozen ? 3 : 2;
     ctx.strokeStyle = frozen ? "#6fd0e8" : slowed ? "#1f4fa0" : "#1b1d2a";
     ctx.stroke();
+
+    // 엘리트: 금색 테두리
+    if (m.type === "elite") {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffd76a";
+      traceShape(type.shape, px, py, radius + 3);
+      ctx.stroke();
+    }
 
     // 감전: 몸 주변에 노란 지지직 선
     if (m.shockTime > 0) {
@@ -339,6 +395,15 @@ function drawEffects() {
       ctx.lineWidth = 3;
       ctx.strokeStyle = "#ffb14a";
       ctx.stroke();
+    } else if (e.type === "rowFire") {
+      // 드래곤 화염 숨결: 가로 한 줄 전체가 불타오름
+      const y = e.row * TILE;
+      const grad = ctx.createLinearGradient(0, y, 0, y + TILE);
+      grad.addColorStop(0, "rgba(255, 200, 60, 0.2)");
+      grad.addColorStop(0.5, "rgba(255, 90, 20, 0.75)");
+      grad.addColorStop(1, "rgba(255, 200, 60, 0.2)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, y, canvas.width, TILE);
     } else if (e.type === "text") {
       // 위로 떠오르는 글자
       ctx.font = "bold 14px sans-serif";
@@ -445,6 +510,57 @@ function flushTooltip() {
   ctx.fillText(t.detail, x + 8, y + 22);
 }
 
+// 화면 위 보스 체력바 + 남은 시간
+function drawBossBar() {
+  const boss = game.boss;
+  if (!boss || boss.gone) return;
+  const data = getMonsterData(boss);
+
+  const w = canvas.width * 0.5;
+  const h = 14;
+  const x = (canvas.width - w) / 2;
+  const y = 24;
+
+  // 배경 판
+  ctx.fillStyle = "rgba(15, 16, 26, 0.85)";
+  ctx.fillRect(x - 10, 4, w + 20, 44);
+
+  // 이름 / 남은 시간
+  ctx.font = "bold 13px sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillStyle = data.color;
+  ctx.fillText("👑 " + data.name, x, 14);
+
+  // 상태 표시: 피해 감소, 분노
+  const notes = [];
+  const reduction = 1 - getDamageTakenMul(boss);
+  if (reduction > 0.001) notes.push("받는 피해 -" + Math.round(reduction * 100) + "%");
+  if (getMonsterSpeed(boss) > boss.speed * (1 - getSlowAmount(boss)) + 1e-9) notes.push("분노!");
+  if (notes.length > 0) {
+    ctx.fillStyle = "#ff8a8a";
+    ctx.fillText(notes.join(" · "), x + ctx.measureText("👑 " + data.name).width + 12, 14);
+  }
+
+  const secs = Math.ceil(game.bossTimer);
+  ctx.textAlign = "right";
+  ctx.fillStyle = secs <= 15 ? (Math.floor(performance.now() / 300) % 2 ? "#ff5a5a" : "#ffffff") : "#f0e6d2";
+  ctx.fillText("⏱ " + secs + "초", x + w, 14);
+
+  // 체력바
+  ctx.fillStyle = "#400";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "#e33";
+  ctx.fillRect(x, y, w * (boss.hp / boss.maxHp), h);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "#000";
+  ctx.strokeRect(x, y, w, h);
+  ctx.font = "bold 11px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fff";
+  ctx.fillText(Math.ceil(boss.hp).toLocaleString() + " / " + boss.maxHp.toLocaleString(), x + w / 2, y + h / 2 + 1);
+}
+
 // 게임 끝 화면 (패배 / 클리어)
 function drawEndScreen(title, titleColor, subText) {
   ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
@@ -470,10 +586,11 @@ function render() {
   drawMonsters();
   drawProjectiles();
   drawEffects();
+  drawBossBar();
   drawDraggedUnit();
   flushTooltip();
   if (game.isGameOver) {
-    drawEndScreen("게임 오버", "#ff5a5a", "웨이브 " + game.wave + "에서 패배했습니다");
+    drawEndScreen("게임 오버", "#ff5a5a", game.gameOverReason);
   } else if (game.isCleared) {
     drawEndScreen("클리어!", "#ffd76a", BALANCE.wave.totalWaves + "웨이브를 모두 막아냈습니다 (생명력 " + game.life + ")");
   }
@@ -561,18 +678,33 @@ const btnRestart = document.getElementById("btnRestart");
 const btnSimulate = document.getElementById("btnSimulate");
 const btnSell = document.getElementById("btnSell");
 const btnCloseInfo = document.getElementById("btnCloseInfo");
+const btnDebugBoss = document.getElementById("btnDebugBoss");
+const btnDebugGold = document.getElementById("btnDebugGold");
 
 document.getElementById("totalWaves").textContent = BALANCE.wave.totalWaves;
 document.getElementById("slotsTotal").textContent = BALANCE.map.slots.length;
 btnSummon.textContent = "소환 (" + BALANCE.gold.summonCost + "골드)";
 
-// 버튼 옆에 잠깐 안내 문구 표시
+// 테스트용 버튼은 DEBUG가 true일 때만 보임
+btnDebugBoss.hidden = !DEBUG;
+btnDebugGold.hidden = !DEBUG;
+btnDebugGold.textContent = "골드 +" + BALANCE.debug.goldAmount;
+
+// 버튼 옆에 잠깐 안내 문구 표시 (duration: 초)
 let messageTimer = null;
-function showMessage(text, color = "#ff6b6b") {
+function showMessage(text, color = "#ff6b6b", duration = BALANCE.messages.normal) {
   elMessage.textContent = text;
   elMessage.style.color = color;
   clearTimeout(messageTimer);
-  messageTimer = setTimeout(() => (elMessage.textContent = ""), 1500);
+  messageTimer = setTimeout(() => (elMessage.textContent = ""), duration * 1000);
+}
+
+// game.js가 쌓아 둔 알림을 꺼내서 표시 (한 프레임에 여러 개면 마지막 것이 보임)
+function flushGameEvents() {
+  while (game.events.length > 0) {
+    const e = game.events.shift();
+    showMessage(e.text, e.color, e.duration);
+  }
 }
 
 // 유닛 선택 / 해제 후 정보창 다시 그리기
@@ -583,10 +715,12 @@ function selectUnit(unit) {
 
 // 정보창에 마지막으로 표시한 버프 값 (바뀌면 다시 그림)
 let shownBuff = 0;
+let shownDisabled = false;
 
 // 정보창: 이름, 등급, 공격력, 공속, 사거리, 판매 가격, 능력 (글자는 모두 balance.js 데이터)
 function renderInfoPanel() {
   shownBuff = selectedUnit ? selectedUnit.buff : 0;
+  shownDisabled = selectedUnit ? selectedUnit.disabledTime > 0 : false;
   if (!selectedUnit) {
     elInfoContent.innerHTML = '<span class="muted">유닛 클릭: 정보 보기 · 드래그: 다른 칸으로 이동 (같은 등급 2명 칸에 놓으면 합성)</span>';
     btnSell.hidden = true;
@@ -606,6 +740,7 @@ function renderInfoPanel() {
     "<span>공속 <b>" + fmt(stats.attackSpeed) + "</b>/초</span>" +
     "<span>사거리 <b>" + range + "</b></span>" +
     (selectedUnit.buff > 0 ? '<span class="buffed">버프 +' + pct(selectedUnit.buff) + "</span>" : "") +
+    (selectedUnit.disabledTime > 0 ? '<span class="disabled">' + (DISABLED_LOOKS[selectedUnit.disabledKind] || DISABLED_LOOKS.freeze).name + " (공격 불가)</span>" : "") +
     "<span>판매 가격 <b>" + price + "골드</b></span>" +
     '<span class="ability">능력: ' + getAbilityText(selectedUnit) + "</span>";
   btnSell.textContent = "판매 (+" + price + "골드)";
@@ -616,15 +751,17 @@ function renderInfoPanel() {
 function updateHud() {
   // 선택한 유닛이 합성/판매로 사라졌으면 정보창 닫기, 버프가 바뀌었으면 다시 그리기
   if (selectedUnit && !findSlotOfUnit(selectedUnit)) selectUnit(null);
-  if (selectedUnit && selectedUnit.buff !== shownBuff) renderInfoPanel();
+  if (selectedUnit && (selectedUnit.buff !== shownBuff || (selectedUnit.disabledTime > 0) !== shownDisabled)) renderInfoPanel();
 
   elLife.textContent = game.life;
   elGold.textContent = game.gold;
   elWave.textContent = game.wave;
   elSlotsUsed.textContent = game.slots.length - getEmptySlots().length;
-  elRemaining.textContent = game.monsters.length + game.spawnQueue;
+  elRemaining.textContent = game.monsters.length + game.spawnQueue.length;
   btnSummon.disabled = !canSummon();
   btnSell.disabled = isGameEnded();
+  btnDebugBoss.disabled = isGameEnded() || game.wave >= BALANCE.wave.totalWaves;
+  flushGameEvents();
 
   // 웨이브 버튼: 진행 중이면 비활성, 아니면 다음 웨이브 번호와 받을 골드 표시
   btnWave.disabled = !canStartNextWave();
@@ -669,6 +806,17 @@ btnSimulate.addEventListener("click", () => {
 });
 
 btnWave.addEventListener("click", startNextWave);
+btnDebugBoss.addEventListener("click", () => {
+  if (debugSkipToNextBoss()) {
+    showMessage("다음 웨이브가 보스 웨이브(" + (game.wave + 1) + ")입니다", "#a8acc4");
+  }
+});
+
+btnDebugGold.addEventListener("click", () => {
+  debugAddGold();
+  showMessage("골드 +" + BALANCE.debug.goldAmount, "#ffd76a");
+});
+
 btnRestart.addEventListener("click", () => {
   resetGame();
   drag = null;

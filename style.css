@@ -41,6 +41,7 @@ body {
 
 #controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -102,6 +103,11 @@ button.debug:hover {
 #infoContent .buffed {
   font-weight: bold;
   color: #8cff8c;
+}
+
+#infoContent .disabled {
+  font-weight: bold;
+  color: #ff8a8a;
 }
 
 #infoContent .ability {

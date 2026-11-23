@@ -3,6 +3,9 @@
 // 밸런스 조정은 이 파일만 수정한다.
 // =============================================
 
+// 테스트용 버튼("다음 보스로 건너뛰기", "골드 +1000")을 보이게 하려면 true
+const DEBUG = false;
+
 const BALANCE = {
   // ---------- 맵 ----------
   map: {
@@ -150,13 +153,6 @@ const BALANCE = {
     },
   },
 
-  // ---------- 효과 표시 시간 (초, 화면용) ----------
-  effects: {
-    lightning: 0.18,  // 번개 선
-    explosion: 0.3,   // 폭발 원
-    text: 0.7,        // "치명타!" 같은 글자
-  },
-
   // ---------- 신화 유닛 5종 (고유 능력치, 등급 배율 없음) ----------
   // 특수 능력은 9단계에서 추가
   mythicUnits: {
@@ -170,6 +166,21 @@ const BALANCE = {
   // ---------- 디버그 ----------
   debug: {
     summonSimCount: 1000, // 소환 확률 시뮬레이션 횟수
+    goldAmount: 1000,     // DEBUG 골드 버튼으로 받는 골드
+  },
+
+  // ---------- 효과 표시 시간 (초, 화면용) ----------
+  effects: {
+    lightning: 0.18,  // 번개 선
+    explosion: 0.3,   // 폭발 원
+    text: 0.7,        // "치명타!" 같은 글자
+    rowFire: 0.8,     // 드래곤 화염 숨결 (가로 한 줄)
+  },
+
+  // ---------- 알림 문구 표시 시간 (초) ----------
+  messages: {
+    normal: 1.5,
+    boss: 3,          // 보스 등장/처치/돌진 같은 중요한 알림
   },
 
   // ---------- 투사체 ----------
@@ -179,17 +190,65 @@ const BALANCE = {
 
   // ---------- 몬스터 종류 ----------
   // hpMul: 웨이브 체력에 곱하는 배율, speed: 초당 이동 칸 수, lifeDamage: 출구 도달 시 생명력 감소
-  // isBoss: 보스 여부 (저격수 보스 추가 피해 등에 사용, 보스는 7단계에서 추가)
+  // shape: 그리는 모양 (circle 원, square 사각형, diamond 마름모)
   monsters: {
-    normal: { name: "일반", hpMul: 1, speed: 1, lifeDamage: 1, color: "#7bc96f", radius: 0.3, isBoss: false },
+    normal: { name: "일반",        hpMul: 1,   speed: 1,   lifeDamage: 1, color: "#7bc96f", radius: 0.3,  shape: "circle" },
+    fast:   { name: "빠른 몬스터", hpMul: 0.6, speed: 2,   lifeDamage: 1, color: "#ffd84a", radius: 0.22, shape: "circle" },
+    tank:   { name: "방어형",      hpMul: 2,   speed: 0.7, lifeDamage: 1, color: "#9a9a9a", radius: 0.38, shape: "square" },
+    elite:  { name: "엘리트",      hpMul: 10,  speed: 0.8, lifeDamage: 3, color: "#a04dff", radius: 0.42, shape: "diamond" },
+  },
+
+  // ---------- 보스 ----------
+  // hpMul: 그 웨이브 일반 몬스터 체력의 배율, isBoss: 저격수 보스 추가 피해 등에 사용
+  // immuneSlow / immuneFreeze: 둔화 / 얼림 면역
+  bosses: {
+    goblinChief: {
+      name: "고블린 족장", hpMul: 60, speed: 0.35, lifeDamage: 10, color: "#4f8a2a", radius: 0.5, shape: "circle", isBoss: true,
+      // 체력이 summonAt 비율이 될 때마다 summonType 몬스터 summonCount마리 소환
+      ability: { summonAt: [0.5, 0.25], summonCount: 5, summonType: "normal" },
+    },
+    iceGiant: {
+      name: "얼음 거인", hpMul: 60, speed: 0.35, lifeDamage: 10, color: "#8fd8ff", radius: 0.5, shape: "circle", isBoss: true,
+      immuneSlow: true, immuneFreeze: true,
+      // freezeInterval초마다 freezeRange칸 안 유닛 하나를 freezeDuration초간 얼림 (공격 불가)
+      ability: { freezeInterval: 10, freezeRange: 3, freezeDuration: 3 },
+    },
+    lich: {
+      name: "리치", hpMul: 60, speed: 0.35, lifeDamage: 10, color: "#6a3fa0", radius: 0.5, shape: "circle", isBoss: true,
+      // 영혼 흡수: absorbRange칸 안에서 몬스터가 죽으면 최대 체력 absorbHeal 회복 + 받는 피해 absorbArmor 감소 (최대 maxArmor)
+      // 저주: curseInterval초마다 랜덤 유닛 하나 curseDuration초간 공격 불가
+      ability: { absorbRange: 2, absorbHeal: 0.05, absorbArmor: 0.05, maxArmor: 0.5, curseInterval: 15, curseDuration: 5 },
+    },
+    dragon: {
+      name: "고대 드래곤", hpMul: 60, speed: 0.35, lifeDamage: 10, color: "#c0392b", radius: 0.55, shape: "circle", isBoss: true,
+      // 비늘 갑옷: 체력 armorBelow 이하에서 받는 피해 armorReduction 감소
+      // 화염 숨결: breathInterval초마다 배치 칸 가로 한 줄 유닛 breathDuration초간 공격 불가
+      // 분노: 체력 enrageBelow 이하에서 이동속도 enrageSpeedMul배
+      ability: { armorBelow: 0.5, armorReduction: 0.5, breathInterval: 20, breathDuration: 3, enrageBelow: 0.2, enrageSpeedMul: 2 },
+    },
+  },
+
+  boss: {
+    waves: { 10: "goblinChief", 20: "iceGiant", 30: "lich", 40: "dragon" },
+    timeLimit: 90,        // 이 시간 안에 못 잡으면 보스가 바로 출구로 감 (초)
+    minionCount: 10,      // 보스 웨이브에 함께 나오는 졸개 수
+    minionType: "normal",
   },
 
   // ---------- 웨이브 ----------
   wave: {
-    totalWaves: 40,       // 이 웨이브까지 버티면 클리어
-    monsterCount: 20,     // 웨이브당 몬스터 수
+    totalWaves: 40,       // 이 웨이브 보스를 잡으면 클리어
     spawnInterval: 0.8,   // 몬스터 등장 간격 (초)
     baseHp: 35,           // 1웨이브 일반 몬스터 체력
     hpGrowth: 1.14,       // 웨이브마다 체력 배율
+
+    // 웨이브 구간별 몬스터 구성 (보스 웨이브 제외)
+    composition: [
+      { from: 1, to: 2,  monsters: { normal: 20 } },
+      { from: 3, to: 5,  monsters: { normal: 16, fast: 4 } },
+      { from: 6, to: 40, monsters: { normal: 10, fast: 5, tank: 5 } },
+    ],
+    eliteWaves: [5, 15, 25, 35],  // 엘리트가 추가되는 웨이브
+    eliteCount: 1,
   },
 };

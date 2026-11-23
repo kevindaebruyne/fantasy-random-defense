@@ -6,6 +6,7 @@
 // 4단계: 랜덤 소환 (등급 확률, 유닛 7종 + 신화 5종)
 // 5단계: 배치 규칙 (같은 등급 2명) + 드래그 이동/합성 + 판매
 // 6단계: 유닛 특수 능력 (다중 사격, 기절, 버프, 연쇄, 보스 피해/치명타, 범위/불길, 둔화/얼림)
+// 7단계: 몬스터 종류 (빠른, 방어형, 엘리트) + 보스 4종 (제한 시간, 특수 능력)
 // =============================================
 
 // 한 칸에 2명이 있을 때 두 유닛이 칸 중앙에서 좌우로 떨어진 거리 (칸)
@@ -22,9 +23,14 @@ const game = {
   projectiles: [],   // 날아가는 투사체
   fires: [],         // 바닥의 불길 (전설 폭탄병)
   effects: [],       // 화면 효과 (번개 선, 폭발 원, 글자)
-  spawnQueue: 0,     // 아직 나오지 않은 몬스터 수
+  spawnQueue: [],    // 아직 나오지 않은 몬스터 종류 목록 (앞에서부터 나옴)
   spawnTimer: 0,     // 다음 몬스터 등장까지 남은 시간
+  boss: null,        // 이번 웨이브 보스 (없으면 null)
+  bossTimer: 0,      // 보스 제한 시간 남은 초
+  finalBossKilled: false, // 마지막 웨이브 보스를 잡았는지 (클리어 조건)
+  events: [],        // 화면에 띄울 알림 [{ text, color, duration }] (ui.js가 꺼내 감)
   isGameOver: false,
+  gameOverReason: "",
   isCleared: false,
 };
 
@@ -39,15 +45,44 @@ function resetGame() {
   game.projectiles = [];
   game.fires = [];
   game.effects = [];
-  game.spawnQueue = 0;
+  game.spawnQueue = [];
   game.spawnTimer = 0;
+  game.boss = null;
+  game.bossTimer = 0;
+  game.finalBossKilled = false;
+  game.events = [];
   game.isGameOver = false;
+  game.gameOverReason = "";
   game.isCleared = false;
 }
 
 // 게임이 끝났는지 (패배 또는 클리어)
 function isGameEnded() {
   return game.isGameOver || game.isCleared;
+}
+
+// 화면 알림 추가 (ui.js가 매 프레임 꺼내서 표시)
+function pushEvent(text, color = "#f0e6d2", duration = BALANCE.messages.normal) {
+  game.events.push({ text, color, duration });
+}
+
+function setGameOver(reason) {
+  game.life = Math.max(0, game.life);
+  game.isGameOver = true;
+  game.gameOverReason = reason;
+}
+
+function pickRandom(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+// 배열을 무작위 순서로 섞는다 (원본을 바꿈)
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
 }
 
 // ---------- 웨이브 ----------
@@ -63,6 +98,36 @@ function getWaveGold(wave) {
   return entry ? entry.gold : 0;
 }
 
+// 그 웨이브의 보스 종류 (보스 웨이브가 아니면 null)
+function getBossKey(wave) {
+  return BALANCE.boss.waves[wave] || null;
+}
+
+// 웨이브에 나올 몬스터 종류 목록 (나오는 순서대로)
+// 보스 웨이브: 보스 1 + 졸개 / 그 외: 구간별 구성을 섞고, 엘리트는 가운데쯤
+function buildSpawnList(wave) {
+  const bossKey = getBossKey(wave);
+  if (bossKey) {
+    const list = [bossKey];
+    for (let i = 0; i < BALANCE.boss.minionCount; i++) list.push(BALANCE.boss.minionType);
+    return list;
+  }
+
+  const comp = BALANCE.wave.composition.find((c) => wave >= c.from && wave <= c.to);
+  const list = [];
+  for (const [type, count] of Object.entries(comp.monsters)) {
+    for (let i = 0; i < count; i++) list.push(type);
+  }
+  shuffle(list);
+
+  if (BALANCE.wave.eliteWaves.includes(wave)) {
+    for (let i = 0; i < BALANCE.wave.eliteCount; i++) {
+      list.splice(Math.floor(list.length / 2), 0, "elite");
+    }
+  }
+  return list;
+}
+
 // 다음 웨이브를 시작할 수 있는지
 function canStartNextWave() {
   return !isGameEnded() && !game.waveActive && game.wave < BALANCE.wave.totalWaves;
@@ -74,36 +139,49 @@ function startNextWave() {
   game.wave += 1;
   game.waveActive = true;
   game.gold += getWaveGold(game.wave);
-  game.spawnQueue = BALANCE.wave.monsterCount;
+  game.spawnQueue = buildSpawnList(game.wave);
   game.spawnTimer = 0; // 첫 몬스터는 바로 등장
+  game.boss = null;
 }
 
 // 몬스터가 다 나왔고 맵 위에도 없으면 웨이브 종료
 function checkWaveEnd() {
   if (!game.waveActive) return;
-  if (game.spawnQueue > 0 || game.monsters.length > 0) return;
+  if (game.spawnQueue.length > 0 || game.monsters.length > 0) return;
 
   game.waveActive = false;
+  game.boss = null;
+
   if (game.wave >= BALANCE.wave.totalWaves && game.life > 0) {
-    game.isCleared = true;
+    // 마지막 웨이브에 보스가 있으면 보스를 잡아야 클리어
+    if (!getBossKey(game.wave) || game.finalBossKilled) {
+      game.isCleared = true;
+    } else {
+      setGameOver(BALANCE.bosses[getBossKey(game.wave)].name + "을(를) 처치하지 못했습니다");
+    }
   }
 }
 
 // ---------- 몬스터 ----------
 
-// 몬스터 1마리 생성 (길의 첫 지점에서 출발)
-function spawnMonster(typeKey) {
-  const type = BALANCE.monsters[typeKey];
-  const start = BALANCE.map.path[0];
-  const hp = Math.round(getWaveHp(game.wave) * type.hpMul);
+// 몬스터 종류 데이터 (일반 몬스터 또는 보스)
+function getMonsterData(m) {
+  return BALANCE.monsters[m.type] || BALANCE.bosses[m.type];
+}
 
-  game.monsters.push({
+// 몬스터 1마리 생성. from이 있으면 그 몬스터 자리에서 출발 (고블린 족장의 졸개 소환)
+function spawnMonster(typeKey, from = null) {
+  const data = BALANCE.monsters[typeKey] || BALANCE.bosses[typeKey];
+  const start = BALANCE.map.path[0];
+  const hp = Math.round(getWaveHp(game.wave) * data.hpMul);
+
+  const m = {
     type: typeKey,
-    x: start.col + 0.5,   // 칸 좌표 (칸 중앙 = +0.5)
-    y: start.row + 0.5,
-    targetIndex: 1,       // 지금 향하고 있는 길 지점 번호
-    progress: 0,          // 지금까지 이동한 거리 (클수록 출구에 가까움)
-    speed: type.speed,
+    x: from ? from.x : start.col + 0.5,   // 칸 좌표 (칸 중앙 = +0.5)
+    y: from ? from.y : start.row + 0.5,
+    targetIndex: from ? from.targetIndex : 1, // 지금 향하고 있는 길 지점 번호
+    progress: from ? from.progress : 0,       // 지금까지 이동한 거리 (클수록 출구에 가까움)
+    speed: data.speed,
     hp: hp,
     maxHp: hp,
     reachedExit: false,
@@ -113,11 +191,15 @@ function spawnMonster(typeKey) {
     shockTime: 0,         // 감전 (전설 번개술사)
     freezeTime: 0,        // 얼림 (전설 얼음술사)
     slows: [],            // 둔화 목록 [{ amount, time }] - 가장 강한 것 하나만 적용
-  });
+  };
+
+  if (data.isBoss) setupBoss(m, data);
+  game.monsters.push(m);
+  return m;
 }
 
 function isBoss(m) {
-  return BALANCE.monsters[m.type].isBoss === true;
+  return getMonsterData(m).isBoss === true;
 }
 
 // 기절/감전/얼림 중이면 멈춤
@@ -132,7 +214,11 @@ function getSlowAmount(m) {
 
 function getMonsterSpeed(m) {
   if (isStopped(m)) return 0;
-  return m.speed * (1 - getSlowAmount(m));
+  let speed = m.speed * (1 - getSlowAmount(m));
+  // 고대 드래곤 분노: 체력이 낮으면 빨라짐
+  const a = getMonsterData(m).ability;
+  if (a && a.enrageBelow && m.hp / m.maxHp <= a.enrageBelow) speed *= a.enrageSpeedMul;
+  return speed;
 }
 
 // 상태 이상 시간 줄이기
@@ -146,19 +232,183 @@ function updateMonsterStatus(m, dt) {
 
 // 둔화 걸기: 같은 세기의 둔화는 시간만 갱신, 적용은 getSlowAmount가 가장 강한 것만
 function applySlow(m, amount, duration) {
+  if (getMonsterData(m).immuneSlow) return; // 얼음 거인: 둔화 면역
   const same = m.slows.find((s) => s.amount === amount);
   if (same) same.time = Math.max(same.time, duration);
   else m.slows.push({ amount, time: duration });
 }
 
-// 피해 주기: 체력이 0 이하면 사라질 몬스터로 표시
+// 얼림 걸기 (얼림 면역이면 무시)
+function applyFreeze(m, duration) {
+  if (getMonsterData(m).immuneFreeze) return; // 얼음 거인: 얼림 면역
+  m.freezeTime = Math.max(m.freezeTime, duration);
+}
+
+// 받는 피해 배율 (리치 영혼 흡수 방어력, 드래곤 비늘 갑옷)
+function getDamageTakenMul(m) {
+  let mul = 1;
+  if (m.armor) mul *= 1 - m.armor;
+  const a = getMonsterData(m).ability;
+  if (a && a.armorBelow && m.hp / m.maxHp <= a.armorBelow) mul *= 1 - a.armorReduction;
+  return mul;
+}
+
+// 피해 주기: 체력이 0 이하면 처치
 function dealDamage(m, amount) {
   if (m.gone) return;
-  m.hp -= amount;
+  m.hp -= amount * getDamageTakenMul(m);
   if (m.hp <= 0) {
     m.hp = 0;
     m.gone = true;
+    onMonsterKilled(m);
+  } else if (isBoss(m)) {
+    checkBossHpTriggers(m);
   }
+}
+
+// 몬스터가 출구에 도달: 생명력 감소 후 사라짐
+function monsterEscaped(m) {
+  if (m.gone) return;
+  game.life -= getMonsterData(m).lifeDamage;
+  m.gone = true;
+  if (isBoss(m)) {
+    m.escaped = true;
+    pushEvent(getMonsterData(m).name + "이(가) 출구에 도달했습니다! 생명력 -" + getMonsterData(m).lifeDamage, "#ff5a5a", BALANCE.messages.boss);
+  }
+}
+
+// ---------- 보스 ----------
+
+// 보스 등장 시 준비: 제한 시간, 능력 타이머
+function setupBoss(m, data) {
+  const a = data.ability;
+  m.summonsDone = 0;                         // 고블린 족장: 이미 소환한 횟수
+  m.armor = 0;                               // 리치: 영혼 흡수로 쌓인 피해 감소
+  m.skillTimer = a.freezeInterval || a.curseInterval || a.breathInterval || 0; // 주기 능력 타이머
+  game.boss = m;
+  game.bossTimer = BALANCE.boss.timeLimit;
+  pushEvent("보스 등장: " + data.name + "!", data.color, BALANCE.messages.boss);
+}
+
+// 고블린 족장: 체력이 정해진 비율 아래로 내려갈 때마다 졸개 소환
+function checkBossHpTriggers(m) {
+  const a = getMonsterData(m).ability;
+  if (!a.summonAt) return;
+  while (m.summonsDone < a.summonAt.length && m.hp / m.maxHp <= a.summonAt[m.summonsDone]) {
+    for (let i = 0; i < a.summonCount; i++) spawnMonster(a.summonType, m);
+    m.summonsDone += 1;
+    addEffect({ type: "text", text: "졸개 소환!", x: m.x, y: m.y - 0.7, color: "#9be36a", time: BALANCE.effects.text });
+    pushEvent(getMonsterData(m).name + "이(가) 졸개 " + a.summonCount + "마리를 불렀습니다!", "#9be36a");
+  }
+}
+
+// 몬스터가 죽었을 때: 보스 처치 처리, 리치 영혼 흡수
+function onMonsterKilled(m) {
+  if (isBoss(m)) {
+    const data = getMonsterData(m);
+    if (game.wave >= BALANCE.wave.totalWaves) {
+      game.finalBossKilled = true;
+      pushEvent(data.name + " 처치!", "#ffd76a", BALANCE.messages.boss);
+    } else {
+      pushEvent(data.name + " 처치! 증강 선택 (준비 중)", "#ffd76a", BALANCE.messages.boss);
+    }
+    return;
+  }
+
+  // 리치 영혼 흡수: 근처에서 몬스터가 죽으면 회복 + 피해 감소
+  const boss = game.boss;
+  if (!boss || boss.gone) return;
+  const a = getMonsterData(boss).ability;
+  if (!a.absorbRange) return;
+  if (Math.hypot(m.x - boss.x, m.y - boss.y) > a.absorbRange) return;
+
+  boss.hp = Math.min(boss.maxHp, boss.hp + boss.maxHp * a.absorbHeal);
+  boss.armor = Math.min(a.maxArmor, boss.armor + a.absorbArmor);
+  addEffect({ type: "text", text: "영혼 흡수", x: boss.x, y: boss.y - 0.7, color: "#c89bff", time: BALANCE.effects.text });
+}
+
+// 유닛 공격 불가 걸기 (얼음 거인 얼림, 리치 저주, 드래곤 화염)
+function disableUnit(unit, duration, kind) {
+  if (duration >= (unit.disabledTime || 0)) {
+    unit.disabledTime = duration;
+    unit.disabledKind = kind;
+  }
+}
+
+// 보스 제한 시간과 주기 능력
+function updateBoss(dt) {
+  const boss = game.boss;
+  if (!boss || boss.gone) return;
+  const data = getMonsterData(boss);
+  const a = data.ability;
+
+  // 제한 시간이 끝나면 바로 출구로
+  game.bossTimer -= dt;
+  if (game.bossTimer <= 0) {
+    game.bossTimer = 0;
+    pushEvent("제한 시간 종료! " + data.name + "이(가) 출구로 돌진합니다", "#ff5a5a", BALANCE.messages.boss);
+    monsterEscaped(boss);
+    return;
+  }
+
+  if (!boss.skillTimer) return;
+  boss.skillTimer -= dt;
+  if (boss.skillTimer > 0) return;
+
+  // 얼음 거인: 주변 유닛 하나 얼림 (범위 안에 없으면 들어올 때까지 대기)
+  if (a.freezeInterval) {
+    const near = getAllPlacedUnits().filter((p) => Math.hypot(p.x - boss.x, p.y - boss.y) <= a.freezeRange);
+    if (near.length === 0) return;
+    const target = pickRandom(near);
+    disableUnit(target.unit, a.freezeDuration, "freeze");
+    addEffect({ type: "text", text: "얼림!", x: target.x, y: target.y - 0.5, color: "#8fd8ff", time: BALANCE.effects.text });
+    boss.skillTimer = a.freezeInterval;
+  }
+
+  // 리치: 랜덤 유닛 하나 저주
+  if (a.curseInterval) {
+    const all = getAllPlacedUnits();
+    if (all.length === 0) return;
+    const target = pickRandom(all);
+    disableUnit(target.unit, a.curseDuration, "curse");
+    addEffect({ type: "text", text: "저주!", x: target.x, y: target.y - 0.5, color: "#c89bff", time: BALANCE.effects.text });
+    boss.skillTimer = a.curseInterval;
+  }
+
+  // 고대 드래곤: 배치 칸 가로 한 줄 화염 (유닛이 있는 줄 중에서)
+  if (a.breathInterval) {
+    const occupiedRows = [...new Set(game.slots.filter((s) => s.units.length > 0).map((s) => s.row))];
+    if (occupiedRows.length === 0) return;
+    const row = pickRandom(occupiedRows);
+    for (const slot of game.slots) {
+      if (slot.row !== row) continue;
+      for (const unit of slot.units) disableUnit(unit, a.breathDuration, "burn");
+    }
+    addEffect({ type: "rowFire", row, time: BALANCE.effects.rowFire });
+    pushEvent(data.name + "의 화염 숨결!", "#ff8a3a");
+    boss.skillTimer = a.breathInterval;
+  }
+}
+
+// ---------- 테스트용 (DEBUG) ----------
+
+// 다음 보스 웨이브 바로 앞으로 건너뛰기 (지금 웨이브 몬스터는 정리)
+function debugSkipToNextBoss() {
+  if (isGameEnded()) return false;
+  const next = Object.keys(BALANCE.boss.waves).map(Number).sort((a, b) => a - b).find((w) => w > game.wave);
+  if (!next) return false;
+  game.wave = next - 1;
+  game.waveActive = false;
+  game.monsters = [];
+  game.projectiles = [];
+  game.fires = [];
+  game.spawnQueue = [];
+  game.boss = null;
+  return true;
+}
+
+function debugAddGold() {
+  game.gold += BALANCE.debug.goldAmount;
 }
 
 // 몬스터 1마리를 dt초만큼 길을 따라 이동시킨다
@@ -203,7 +453,8 @@ function getSlotAt(col, row) {
 
 function createUnit(typeKey, gradeKey) {
   // buff: 버퍼에게 받는 공격력·공속 증가 (매 프레임 다시 계산)
-  return { type: typeKey, grade: gradeKey, cooldown: 0, buff: 0 };
+  // disabledTime / disabledKind: 공격 불가 남은 시간과 원인 ("freeze" 얼림, "curse" 저주, "burn" 화염)
+  return { type: typeKey, grade: gradeKey, cooldown: 0, buff: 0, disabledTime: 0, disabledKind: null };
 }
 
 // 유닛의 특수 능력 수치 (일반·희귀 = normal, 영웅 = epic, 전설 = legendary)
@@ -244,10 +495,6 @@ function getUnitStats(unit) {
 }
 
 // ---------- 소환 ----------
-
-function pickRandom(list) {
-  return list[Math.floor(Math.random() * list.length)];
-}
 
 // 확률표(grades의 chance)에 따라 등급 하나를 뽑는다
 function rollGrade() {
@@ -553,7 +800,7 @@ function applyHit(p) {
       dealDamage(target, p.damage);
       applySlow(target, a.slow, a.slowDuration);
       if (a.freezeChance && Math.random() < a.freezeChance) {
-        target.freezeTime = Math.max(target.freezeTime, a.freezeDuration);
+        applyFreeze(target, a.freezeDuration);
       }
       break;
     }
@@ -566,6 +813,13 @@ function applyHit(p) {
 // 모든 유닛: 공격 대기시간이 끝났으면 공격
 function updateUnits(dt) {
   for (const { unit, x, y } of getAllPlacedUnits()) {
+    // 공격 불가 상태 (얼림/저주/화염): 시간만 줄이고 공격하지 않음
+    if (unit.disabledTime > 0) {
+      unit.disabledTime = Math.max(0, unit.disabledTime - dt);
+      if (unit.disabledTime === 0) unit.disabledKind = null;
+      continue;
+    }
+
     unit.cooldown -= dt;
     if (unit.cooldown > 0) continue;
 
@@ -635,12 +889,11 @@ function updateEffects(dt) {
 function updateGame(dt) {
   if (isGameEnded()) return;
 
-  // 1) 몬스터 등장
-  if (game.spawnQueue > 0) {
+  // 1) 몬스터 등장 (목록 앞에서부터)
+  if (game.spawnQueue.length > 0) {
     game.spawnTimer -= dt;
     if (game.spawnTimer <= 0) {
-      spawnMonster("normal");
-      game.spawnQueue -= 1;
+      spawnMonster(game.spawnQueue.shift());
       game.spawnTimer += BALANCE.wave.spawnInterval;
     }
   }
@@ -649,11 +902,11 @@ function updateGame(dt) {
   for (const m of game.monsters) {
     updateMonsterStatus(m, dt);
     moveMonster(m, dt);
-    if (m.reachedExit && !m.gone) {
-      game.life -= BALANCE.monsters[m.type].lifeDamage;
-      m.gone = true;
-    }
+    if (m.reachedExit) monsterEscaped(m);
   }
+
+  // 보스 제한 시간과 능력
+  updateBoss(dt);
 
   // 3) 버프 계산 → 유닛 공격 → 투사체 이동 → 불길 피해
   updateBuffs();
@@ -667,8 +920,7 @@ function updateGame(dt) {
 
   // 5) 패배 판정
   if (game.life <= 0) {
-    game.life = 0;
-    game.isGameOver = true;
+    setGameOver("웨이브 " + game.wave + "에서 패배했습니다");
     return;
   }
 
