@@ -13,6 +13,7 @@
       <div class="stat">❤️ 생명력 <span id="life">20</span></div>
       <div class="stat">💰 골드 <span id="gold">60</span></div>
       <div class="stat">🌊 웨이브 <span id="wave">0</span> / <span id="totalWaves">40</span></div>
+      <div class="stat">🏰 배치 <span id="slotsUsed">0</span> / <span id="slotsTotal">16</span></div>
       <div class="stat">👾 남은 몬스터 <span id="remaining">0</span></div>
     </div>
 
@@ -21,10 +22,18 @@
 
     <!-- 버튼 -->
     <div id="controls">
+      <button id="btnSummon">소환 (20골드)</button>
       <button id="btnWave">다음 웨이브</button>
       <button id="btnRestart">다시 시작</button>
-      <span id="hint">테스트: 빈 배치 칸 클릭 → 궁수 배치 (<span id="costText">20</span>골드)</span>
+      <button id="btnSimulate" class="debug">확률 테스트 (콘솔)</button>
       <span id="message"></span>
+    </div>
+
+    <!-- 유닛 정보창 (클릭한 유닛) -->
+    <div id="infoPanel">
+      <div id="infoContent"></div>
+      <button id="btnSell" hidden>판매</button>
+      <button id="btnCloseInfo" class="debug" hidden>닫기</button>
     </div>
   </div>
 

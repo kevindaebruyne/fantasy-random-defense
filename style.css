@@ -45,16 +45,77 @@ body {
   gap: 10px;
 }
 
-#hint {
-  margin-left: 8px;
+#btnSummon {
+  background: #7ad46a;
+}
+
+#btnSummon:hover:not(:disabled) {
+  background: #9be38d;
+}
+
+/* 확인용 버튼은 눈에 덜 띄게 */
+button.debug {
+  padding: 6px 10px;
+  font-size: 13px;
+  color: #a8acc4;
+  background: transparent;
+  border: 1px solid #4a4f6a;
+}
+
+button.debug:hover {
+  background: #2a2d40;
+}
+
+#gameCanvas {
+  user-select: none;
+}
+
+/* 유닛 정보창: 높이를 고정해 선택/해제할 때 화면이 들썩이지 않게 */
+#infoPanel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  background: #2a2d40;
+  border-radius: 8px;
+}
+
+#infoContent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 18px;
+  flex: 1;
+  font-size: 15px;
+}
+
+#infoContent b {
+  color: #ffd76a;
+}
+
+#infoContent .info-name {
+  font-size: 18px;
+  font-weight: bold;
+}
+
+#infoContent .muted {
   font-size: 14px;
   color: #a8acc4;
 }
 
+#btnSell {
+  background: #ff9a5a;
+}
+
+#btnSell:hover:not(:disabled) {
+  background: #ffb380;
+}
+
 #message {
-  font-size: 14px;
+  margin-left: 6px;
+  font-size: 16px;
   font-weight: bold;
-  color: #ff6b6b;
 }
 
 button {
