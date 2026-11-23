@@ -7,6 +7,7 @@
 // 5단계: 배치 규칙 (같은 등급 2명) + 드래그 이동/합성 + 판매
 // 6단계: 유닛 특수 능력 (다중 사격, 기절, 버프, 연쇄, 보스 피해/치명타, 범위/불길, 둔화/얼림)
 // 7단계: 몬스터 종류 (빠른, 방어형, 엘리트) + 보스 4종 (제한 시간, 특수 능력)
+// 8단계: 등급별 강화 (레벨당 그 등급 공격력 +10%)
 // =============================================
 
 // 한 칸에 2명이 있을 때 두 유닛이 칸 중앙에서 좌우로 떨어진 거리 (칸)
@@ -19,6 +20,7 @@ const game = {
   wave: 0,           // 마지막으로 시작한 웨이브 번호 (0 = 아직 시작 전)
   waveActive: false, // 웨이브 진행 중인지
   slots: [],         // 배치 칸 (칸마다 유닛 목록을 가진다)
+  upgrades: {},      // 등급별 강화 레벨 { common: 0, rare: 0, ... }
   monsters: [],      // 맵 위에 있는 몬스터
   projectiles: [],   // 날아가는 투사체
   fires: [],         // 바닥의 불길 (전설 폭탄병)
@@ -41,6 +43,8 @@ function resetGame() {
   game.wave = 0;
   game.waveActive = false;
   game.slots = BALANCE.map.slots.map((s) => ({ col: s.col, row: s.row, units: [] }));
+  game.upgrades = {};
+  for (const key of Object.keys(BALANCE.grades)) game.upgrades[key] = 0;
   game.monsters = [];
   game.projectiles = [];
   game.fires = [];
@@ -480,18 +484,54 @@ function getUnitDisplayName(unit) {
 }
 
 // 유닛의 실제 능력치
-// 공격력: 기본 × 등급 배율(신화는 고유 수치) × (1 + 버프)
+// 공격력: 기본 × 등급 배율(신화는 고유 수치) × (1 + 강화) × (1 + 버프)
 // 공속:   기본 × (1 + 능력 공속 증가) × (1 + 버프)
+// upgradeBonus: 강화로 늘어난 공격력 비율 (정보창 표시용)
 function getUnitStats(unit) {
   const data = getUnitData(unit);
   const ability = getAbility(unit);
   const mul = unit.grade === "mythic" ? 1 : BALANCE.grades[unit.grade].statMul;
+  const upgradeBonus = getUpgradeBonus(unit.grade);
   const buff = unit.buff || 0;
   return {
-    damage: data.damage * mul * (1 + buff),
+    damage: data.damage * mul * (1 + upgradeBonus) * (1 + buff),
     attackSpeed: data.attackSpeed * (1 + (ability.attackSpeedBonus || 0)) * (1 + buff),
     range: data.range,
+    upgradeBonus,
   };
+}
+
+// ---------- 등급별 강화 ----------
+
+function getUpgradeLevel(gradeKey) {
+  return game.upgrades[gradeKey] || 0;
+}
+
+// 그 등급의 강화 공격력 증가 비율 (레벨 × 10%)
+function getUpgradeBonus(gradeKey) {
+  return getUpgradeLevel(gradeKey) * BALANCE.upgrade.damagePerLevel;
+}
+
+// 다음 강화 비용: 50 + 현재 레벨 × 30
+function getUpgradeCost(gradeKey) {
+  return BALANCE.upgrade.baseCost + getUpgradeLevel(gradeKey) * BALANCE.upgrade.costPerLevel;
+}
+
+function isUpgradeMaxed(gradeKey) {
+  return getUpgradeLevel(gradeKey) >= BALANCE.upgrade.maxLevel;
+}
+
+function canUpgrade(gradeKey) {
+  return !isGameEnded() && !isUpgradeMaxed(gradeKey) && game.gold >= getUpgradeCost(gradeKey);
+}
+
+// 강화: 골드를 쓰고 레벨 +1. 성공하면 새 레벨, 실패하면 0
+// 레벨은 등급에 붙어 있어서 이미 있는 유닛과 앞으로 나올 유닛 모두 적용된다
+function upgradeGrade(gradeKey) {
+  if (!canUpgrade(gradeKey)) return 0;
+  game.gold -= getUpgradeCost(gradeKey);
+  game.upgrades[gradeKey] += 1;
+  return game.upgrades[gradeKey];
 }
 
 // ---------- 소환 ----------

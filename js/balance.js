@@ -64,6 +64,15 @@ const BALANCE = {
     ],
   },
 
+  // ---------- 등급별 강화 ----------
+  // 비용 = baseCost + 현재 레벨 × costPerLevel (1강 50, 2강 80, 3강 110 ...)
+  upgrade: {
+    maxLevel: 20,
+    baseCost: 50,
+    costPerLevel: 30,
+    damagePerLevel: 0.10,  // 레벨당 그 등급 유닛 전체 공격력 증가
+  },
+
   // ---------- 배치 / 합성 ----------
   placement: {
     maxPerSlot: 2,   // 한 칸에 같은 등급 최대 인원 (여기에 1명 더 끌어다 놓으면 합성)

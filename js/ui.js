@@ -713,14 +713,16 @@ function selectUnit(unit) {
   renderInfoPanel();
 }
 
-// 정보창에 마지막으로 표시한 버프 값 (바뀌면 다시 그림)
-let shownBuff = 0;
-let shownDisabled = false;
+// 정보창 내용을 바꾸는 값들 (버프, 공격 불가, 강화 레벨). 이 값이 달라지면 정보창을 다시 그린다
+function getInfoKey(unit) {
+  if (!unit) return "";
+  return unit.buff + "|" + (unit.disabledTime > 0) + "|" + getUpgradeLevel(unit.grade);
+}
+let shownInfoKey = "";
 
 // 정보창: 이름, 등급, 공격력, 공속, 사거리, 판매 가격, 능력 (글자는 모두 balance.js 데이터)
 function renderInfoPanel() {
-  shownBuff = selectedUnit ? selectedUnit.buff : 0;
-  shownDisabled = selectedUnit ? selectedUnit.disabledTime > 0 : false;
+  shownInfoKey = getInfoKey(selectedUnit);
   if (!selectedUnit) {
     elInfoContent.innerHTML = '<span class="muted">유닛 클릭: 정보 보기 · 드래그: 다른 칸으로 이동 (같은 등급 2명 칸에 놓으면 합성)</span>';
     btnSell.hidden = true;
@@ -736,7 +738,8 @@ function renderInfoPanel() {
   elInfoContent.innerHTML =
     '<span class="info-name" style="color:' + grade.color + '">' + getUnitDisplayName(selectedUnit) + "</span>" +
     '<span>등급 <b style="color:' + grade.color + '">' + grade.name + "</b></span>" +
-    "<span>공격력 <b>" + fmt(stats.damage) + "</b></span>" +
+    "<span>공격력 <b>" + fmt(stats.damage) + "</b>" +
+    (stats.upgradeBonus > 0 ? ' <span class="upgraded">(+' + pct(stats.upgradeBonus) + " 강화)</span>" : "") + "</span>" +
     "<span>공속 <b>" + fmt(stats.attackSpeed) + "</b>/초</span>" +
     "<span>사거리 <b>" + range + "</b></span>" +
     (selectedUnit.buff > 0 ? '<span class="buffed">버프 +' + pct(selectedUnit.buff) + "</span>" : "") +
@@ -751,7 +754,7 @@ function renderInfoPanel() {
 function updateHud() {
   // 선택한 유닛이 합성/판매로 사라졌으면 정보창 닫기, 버프가 바뀌었으면 다시 그리기
   if (selectedUnit && !findSlotOfUnit(selectedUnit)) selectUnit(null);
-  if (selectedUnit && (selectedUnit.buff !== shownBuff || (selectedUnit.disabledTime > 0) !== shownDisabled)) renderInfoPanel();
+  if (selectedUnit && getInfoKey(selectedUnit) !== shownInfoKey) renderInfoPanel();
 
   elLife.textContent = game.life;
   elGold.textContent = game.gold;
@@ -759,6 +762,7 @@ function updateHud() {
   elSlotsUsed.textContent = game.slots.length - getEmptySlots().length;
   elRemaining.textContent = game.monsters.length + game.spawnQueue.length;
   btnSummon.disabled = !canSummon();
+  updateUpgradePanel();
   btnSell.disabled = isGameEnded();
   btnDebugBoss.disabled = isGameEnded() || game.wave >= BALANCE.wave.totalWaves;
   flushGameEvents();
@@ -772,6 +776,48 @@ function updateHud() {
     btnWave.textContent = "다음 웨이브 (" + next + ") +" + getWaveGold(next) + "골드";
   } else {
     btnWave.textContent = "다음 웨이브";
+  }
+}
+
+// ---------- 등급별 강화 패널 ----------
+
+// 등급마다 칸 하나: 등급 이름, 현재 레벨, 강화 버튼 (balance.js의 grades 순서대로 만든다)
+const upgradeCards = {};
+(function buildUpgradePanel() {
+  const panel = document.getElementById("upgradePanel");
+  for (const [key, grade] of Object.entries(BALANCE.grades)) {
+    const card = document.createElement("div");
+    card.className = "upgrade-card";
+    card.style.setProperty("--grade-color", grade.color);
+
+    const title = document.createElement("div");
+    title.className = "upgrade-title";
+    title.textContent = grade.name + " ";
+    const level = document.createElement("span");
+    level.className = "upgrade-level";
+    title.appendChild(level);
+
+    const button = document.createElement("button");
+    button.addEventListener("click", () => {
+      const newLevel = upgradeGrade(key);
+      if (newLevel > 0) showMessage(grade.name + " 강화 Lv." + newLevel + "!", grade.color);
+    });
+
+    card.appendChild(title);
+    card.appendChild(button);
+    panel.appendChild(card);
+    upgradeCards[key] = { level, button };
+  }
+})();
+
+// 매 프레임: 레벨, 다음 비용, 버튼 활성 여부 갱신 (바뀔 때만 글자를 바꿈)
+function updateUpgradePanel() {
+  for (const [key, card] of Object.entries(upgradeCards)) {
+    const levelText = "Lv." + getUpgradeLevel(key) + " (+" + pct(getUpgradeBonus(key)) + ")";
+    const buttonText = isUpgradeMaxed(key) ? "최대 강화" : "강화 " + getUpgradeCost(key) + "골드";
+    if (card.level.textContent !== levelText) card.level.textContent = levelText;
+    if (card.button.textContent !== buttonText) card.button.textContent = buttonText;
+    card.button.disabled = !canUpgrade(key);
   }
 }
 

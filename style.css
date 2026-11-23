@@ -46,8 +46,68 @@ body {
   gap: 10px;
 }
 
+/* 소환 + 강화 줄 */
+#shop {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
 #btnSummon {
+  min-width: 140px;
+  font-size: 17px;
+  font-weight: bold;
   background: #7ad46a;
+}
+
+#upgradePanel {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+}
+
+/* 등급 하나의 강화 칸: 등급 색 테두리 */
+.upgrade-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  background: #2a2d40;
+  border: 2px solid var(--grade-color);
+  border-radius: 8px;
+}
+
+.upgrade-card .upgrade-title {
+  font-size: 14px;
+  font-weight: bold;
+  color: var(--grade-color);
+}
+
+.upgrade-card .upgrade-level {
+  color: #f0e6d2;
+}
+
+.upgrade-card button {
+  width: 100%;
+  padding: 5px 6px;
+  font-size: 13px;
+  background: var(--grade-color);
+}
+
+.upgrade-card button:hover:not(:disabled) {
+  filter: brightness(1.2);
+}
+
+.upgrade-card button:disabled {
+  background: #555;
+  color: #999;
+}
+
+#infoContent .upgraded {
+  font-size: 13px;
+  color: #8cc8ff;
 }
 
 #btnSummon:hover:not(:disabled) {
