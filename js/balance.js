@@ -163,13 +163,33 @@ const BALANCE = {
   },
 
   // ---------- 신화 유닛 5종 (고유 능력치, 등급 배율 없음) ----------
-  // 특수 능력은 9단계에서 추가
+  // ability:
+  //   아스칼     breathLength: 브레스 구간 길이(칸, 대상 앞뒤로 절반씩), burnDuration: 화상 시간, burnDpsRatio: 화상 초당 피해 (공격력 대비)
+  //   크로노아   stopInterval: 시간 정지 주기(초), stopDuration: 정지 시간, bossStopDuration: 보스 정지 시간 (면역 무시)
+  //   레온하르트 killBonus: 처치당 공격력 증가, maxKillBonus: 최대 증가량
+  //   세라피나   allDamageBonus: 전체 유닛 공격력 증가 (여러 명이어도 한 번만), lifeShieldPerWave: 웨이브마다 막는 생명력 감소 횟수
+  //   녹스       executeBelow: 이 체력 비율 이하면 즉사 (보스 제외)
   mythicUnits: {
-    askal:     { name: "용기사 아스칼",         damage: 2000, attackSpeed: 0.5, range: 4, color: "#a02828", symbol: "용" },
-    chronoa:   { name: "시간의 마녀 크로노아",  damage: 800,  attackSpeed: 1.0, range: 4, color: "#5a3fa0", symbol: "시" },
-    leonhart:  { name: "검성 레온하르트",       damage: 1200, attackSpeed: 1.2, range: 2, color: "#c8c8d8", symbol: "검" },
-    seraphina: { name: "성녀 세라피나",         damage: 600,  attackSpeed: 1.0, range: 3, color: "#f0d870", symbol: "성" },
-    nox:       { name: "공허의 군주 녹스",      damage: 1000, attackSpeed: 1.0, range: 4, color: "#2a1a3a", symbol: "공" },
+    askal: {
+      name: "용기사 아스칼", damage: 2000, attackSpeed: 0.5, range: 4, color: "#a02828", symbol: "용",
+      ability: { breathLength: 3, burnDuration: 3, burnDpsRatio: 0.2 },
+    },
+    chronoa: {
+      name: "시간의 마녀 크로노아", damage: 800, attackSpeed: 1.0, range: 4, color: "#5a3fa0", symbol: "시",
+      ability: { stopInterval: 10, stopDuration: 2, bossStopDuration: 1 },
+    },
+    leonhart: {
+      name: "검성 레온하르트", damage: 1200, attackSpeed: 1.2, range: 2, color: "#c8c8d8", symbol: "검",
+      ability: { killBonus: 5, maxKillBonus: 3000 },
+    },
+    seraphina: {
+      name: "성녀 세라피나", damage: 600, attackSpeed: 1.0, range: 3, color: "#f0d870", symbol: "성",
+      ability: { allDamageBonus: 0.3, lifeShieldPerWave: 1 },
+    },
+    nox: {
+      name: "공허의 군주 녹스", damage: 1000, attackSpeed: 1.0, range: 4, color: "#2a1a3a", symbol: "공",
+      ability: { executeBelow: 0.1 },
+    },
   },
 
   // ---------- 디버그 ----------
@@ -184,6 +204,10 @@ const BALANCE = {
     explosion: 0.3,   // 폭발 원
     text: 0.7,        // "치명타!" 같은 글자
     rowFire: 0.8,     // 드래곤 화염 숨결 (가로 한 줄)
+    breath: 0.45,     // 아스칼 브레스 (길 구간)
+    execute: 0.5,     // 녹스 즉사 표시
+    mythicFlash: 0.5, // 신화 등장 시 화면 번쩍임
+    mythicBanner: 2.5,// 신화 등장 큰 문구
   },
 
   // ---------- 알림 문구 표시 시간 (초) ----------

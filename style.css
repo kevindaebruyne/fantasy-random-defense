@@ -165,6 +165,24 @@ button.debug:hover {
   color: #8cff8c;
 }
 
+#shieldStat span {
+  color: #fff3a0;
+}
+
+#shieldStat.used span {
+  color: #777;
+}
+
+#infoContent .killbonus {
+  font-weight: bold;
+  color: #e8e8ff;
+}
+
+#infoContent .blessed {
+  font-weight: bold;
+  color: #fff3a0;
+}
+
 #infoContent .disabled {
   font-weight: bold;
   color: #ff8a8a;

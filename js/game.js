@@ -8,6 +8,7 @@
 // 6단계: 유닛 특수 능력 (다중 사격, 기절, 버프, 연쇄, 보스 피해/치명타, 범위/불길, 둔화/얼림)
 // 7단계: 몬스터 종류 (빠른, 방어형, 엘리트) + 보스 4종 (제한 시간, 특수 능력)
 // 8단계: 등급별 강화 (레벨당 그 등급 공격력 +10%)
+// 9단계: 신화 5종 능력 (브레스/화상, 시간 정지, 처치 보너스, 전체 버프/보호막, 즉사)
 // =============================================
 
 // 한 칸에 2명이 있을 때 두 유닛이 칸 중앙에서 좌우로 떨어진 거리 (칸)
@@ -30,6 +31,7 @@ const game = {
   boss: null,        // 이번 웨이브 보스 (없으면 null)
   bossTimer: 0,      // 보스 제한 시간 남은 초
   finalBossKilled: false, // 마지막 웨이브 보스를 잡았는지 (클리어 조건)
+  shieldsUsed: 0,    // 이번 웨이브에 쓴 세라피나 보호막 수
   events: [],        // 화면에 띄울 알림 [{ text, color, duration }] (ui.js가 꺼내 감)
   isGameOver: false,
   gameOverReason: "",
@@ -54,6 +56,7 @@ function resetGame() {
   game.boss = null;
   game.bossTimer = 0;
   game.finalBossKilled = false;
+  game.shieldsUsed = 0;
   game.events = [];
   game.isGameOver = false;
   game.gameOverReason = "";
@@ -146,6 +149,7 @@ function startNextWave() {
   game.spawnQueue = buildSpawnList(game.wave);
   game.spawnTimer = 0; // 첫 몬스터는 바로 등장
   game.boss = null;
+  game.shieldsUsed = 0; // 세라피나 보호막은 웨이브마다 다시 채워짐
 }
 
 // 몬스터가 다 나왔고 맵 위에도 없으면 웨이브 종료
@@ -194,7 +198,11 @@ function spawnMonster(typeKey, from = null) {
     stunTime: 0,          // 기절 (기사)
     shockTime: 0,         // 감전 (전설 번개술사)
     freezeTime: 0,        // 얼림 (전설 얼음술사)
+    timeStopTime: 0,      // 시간 정지 (크로노아, 면역 무시)
     slows: [],            // 둔화 목록 [{ amount, time }] - 가장 강한 것 하나만 적용
+    burnTime: 0,          // 화상 (아스칼) 남은 시간
+    burnDps: 0,           // 화상 초당 피해
+    burnSource: null,     // 화상을 건 유닛 (처치 기록용)
   };
 
   if (data.isBoss) setupBoss(m, data);
@@ -206,9 +214,9 @@ function isBoss(m) {
   return getMonsterData(m).isBoss === true;
 }
 
-// 기절/감전/얼림 중이면 멈춤
+// 기절/감전/얼림/시간 정지 중이면 멈춤
 function isStopped(m) {
-  return m.stunTime > 0 || m.shockTime > 0 || m.freezeTime > 0;
+  return m.stunTime > 0 || m.shockTime > 0 || m.freezeTime > 0 || m.timeStopTime > 0;
 }
 
 // 지금 적용 중인 둔화 (여러 개면 가장 강한 것)
@@ -230,8 +238,25 @@ function updateMonsterStatus(m, dt) {
   m.stunTime = Math.max(0, m.stunTime - dt);
   m.shockTime = Math.max(0, m.shockTime - dt);
   m.freezeTime = Math.max(0, m.freezeTime - dt);
+  m.timeStopTime = Math.max(0, m.timeStopTime - dt);
   for (const s of m.slows) s.time -= dt;
   m.slows = m.slows.filter((s) => s.time > 0);
+
+  // 화상: 남은 시간만큼만 초당 피해
+  if (m.burnTime > 0) {
+    const burn = Math.min(dt, m.burnTime);
+    m.burnTime -= dt;
+    dealDamage(m, m.burnDps * burn, m.burnSource);
+  }
+}
+
+// 화상 걸기: 더 강한 화상이면 교체, 같거나 약하면 시간만 갱신
+function applyBurn(m, dps, duration, source) {
+  if (dps >= m.burnDps || m.burnTime <= 0) {
+    m.burnDps = dps;
+    m.burnSource = source;
+  }
+  m.burnTime = Math.max(m.burnTime, duration);
 }
 
 // 둔화 걸기: 같은 세기의 둔화는 시간만 갱신, 적용은 getSlowAmount가 가장 강한 것만
@@ -258,26 +283,42 @@ function getDamageTakenMul(m) {
 }
 
 // 피해 주기: 체력이 0 이하면 처치
-function dealDamage(m, amount) {
+// source: 피해를 준 유닛 (레온하르트 처치 보너스용, 없으면 null)
+function dealDamage(m, amount, source = null) {
   if (m.gone) return;
   m.hp -= amount * getDamageTakenMul(m);
   if (m.hp <= 0) {
-    m.hp = 0;
-    m.gone = true;
-    onMonsterKilled(m);
+    killMonster(m, source);
   } else if (isBoss(m)) {
     checkBossHpTriggers(m);
   }
 }
 
-// 몬스터가 출구에 도달: 생명력 감소 후 사라짐
+// 바로 처치 (녹스 즉사 등)
+function killMonster(m, source = null) {
+  if (m.gone) return;
+  m.hp = 0;
+  m.gone = true;
+  onMonsterKilled(m, source);
+}
+
+// 몬스터가 출구에 도달: 생명력 감소 후 사라짐 (세라피나 보호막이 있으면 막음)
 function monsterEscaped(m) {
   if (m.gone) return;
-  game.life -= getMonsterData(m).lifeDamage;
+  const data = getMonsterData(m);
   m.gone = true;
+  if (isBoss(m)) m.escaped = true;
+
+  if (isShieldReady()) {
+    game.shieldsUsed += 1;
+    addEffect({ type: "text", text: "🛡️ 보호막!", x: m.x - 0.5, y: m.y - 0.6, color: "#fff3a0", time: BALANCE.effects.text * 2 });
+    pushEvent("성녀의 보호막이 생명력 -" + data.lifeDamage + "을(를) 막았습니다", "#fff3a0", BALANCE.messages.boss);
+    return;
+  }
+
+  game.life -= data.lifeDamage;
   if (isBoss(m)) {
-    m.escaped = true;
-    pushEvent(getMonsterData(m).name + "이(가) 출구에 도달했습니다! 생명력 -" + getMonsterData(m).lifeDamage, "#ff5a5a", BALANCE.messages.boss);
+    pushEvent(data.name + "이(가) 출구에 도달했습니다! 생명력 -" + data.lifeDamage, "#ff5a5a", BALANCE.messages.boss);
   }
 }
 
@@ -306,8 +347,14 @@ function checkBossHpTriggers(m) {
   }
 }
 
-// 몬스터가 죽었을 때: 보스 처치 처리, 리치 영혼 흡수
-function onMonsterKilled(m) {
+// 몬스터가 죽었을 때: 레온하르트 처치 보너스, 보스 처치 처리, 리치 영혼 흡수
+function onMonsterKilled(m, source = null) {
+  // 레온하르트: 처치할 때마다 공격력 증가 (최대치까지)
+  if (source && source.grade === "mythic" && source.type === "leonhart") {
+    const a = getAbility(source);
+    source.killBonus = Math.min(a.maxKillBonus, (source.killBonus || 0) + a.killBonus);
+  }
+
   if (isBoss(m)) {
     const data = getMonsterData(m);
     if (game.wave >= BALANCE.wave.totalWaves) {
@@ -415,6 +462,100 @@ function debugAddGold() {
   game.gold += BALANCE.debug.goldAmount;
 }
 
+// 빈 칸에 랜덤 신화 1명 (골드 소모 없음). 빈 칸이 없으면 null
+function debugSummonMythic() {
+  if (isGameEnded()) return null;
+  const empty = getEmptySlots();
+  if (empty.length === 0) return null;
+  const unit = createUnit(rollUnitType("mythic"), "mythic");
+  pickRandom(empty).units.push(unit);
+  announceMythic(unit);
+  return unit;
+}
+
+// ---------- 신화 ----------
+
+// 신화 등장 알림 (ui.js가 화면 번쩍임 + 큰 문구로 표시)
+function announceMythic(unit) {
+  game.events.push({
+    text: "신화 등장! " + getUnitData(unit).name,
+    color: BALANCE.grades.mythic.color,
+    duration: BALANCE.effects.mythicBanner,
+    big: true,
+  });
+}
+
+// 배치된 신화 중 그 종류가 있는지
+function hasMythic(typeKey) {
+  return game.slots.some((s) => s.units.some((u) => u.grade === "mythic" && u.type === typeKey));
+}
+
+// 세라피나: 전체 유닛 공격력 증가 (여러 명이어도 한 번만)
+function getSeraphinaBonus() {
+  return hasMythic("seraphina") ? BALANCE.mythicUnits.seraphina.ability.allDamageBonus : 0;
+}
+
+// 세라피나 보호막: 이번 웨이브에 남은 횟수
+function getShieldsLeft() {
+  if (!hasMythic("seraphina")) return 0;
+  return Math.max(0, BALANCE.mythicUnits.seraphina.ability.lifeShieldPerWave - (game.shieldsUsed || 0));
+}
+
+function isShieldReady() {
+  return getShieldsLeft() > 0;
+}
+
+// 길 위 진행 거리 → 좌표 (아스칼 브레스 범위 그리기용)
+function getPathPoint(progress) {
+  const path = BALANCE.map.path;
+  let left = Math.max(0, progress);
+  for (let i = 0; i < path.length - 1; i++) {
+    const ax = path[i].col + 0.5, ay = path[i].row + 0.5;
+    const bx = path[i + 1].col + 0.5, by = path[i + 1].row + 0.5;
+    const len = Math.hypot(bx - ax, by - ay);
+    if (left <= len) return { x: ax + (bx - ax) * (left / len), y: ay + (by - ay) * (left / len) };
+    left -= len;
+  }
+  const last = path[path.length - 1];
+  return { x: last.col + 0.5, y: last.row + 0.5 };
+}
+
+// 아스칼: 대상 앞뒤 길 구간의 모든 몬스터에게 피해 + 화상
+function castDragonBreath(p) {
+  const a = p.ability;
+  const half = a.breathLength / 2;
+  const from = p.target.progress - half;
+  const to = p.target.progress + half;
+  const victims = game.monsters.filter((m) => !m.gone && m.progress >= from && m.progress <= to);
+  for (const m of victims) {
+    dealDamage(m, p.damage, p.unit);
+    if (!m.gone) applyBurn(m, p.damage * a.burnDpsRatio, a.burnDuration, p.unit);
+  }
+  addEffect({ type: "breath", from, to, time: BALANCE.effects.breath });
+}
+
+// 크로노아: 맵 전체 몬스터 정지 (보스는 짧게, 면역 무시)
+function castTimeStop(unit) {
+  const a = getAbility(unit);
+  for (const m of game.monsters) {
+    if (m.gone) continue;
+    const duration = isBoss(m) ? a.bossStopDuration : a.stopDuration;
+    m.timeStopTime = Math.max(m.timeStopTime, duration);
+  }
+  addEffect({ type: "timeStop", time: a.stopDuration });
+  pushEvent("시간 정지!", BALANCE.mythicUnits.chronoa.color);
+}
+
+// 녹스: 맞은 몬스터 체력이 기준 이하면 즉사 (보스 제외)
+function tryExecute(p) {
+  const m = p.target;
+  if (m.gone || isBoss(m)) return;
+  if (m.hp / m.maxHp > p.ability.executeBelow) return;
+  addEffect({ type: "execute", x: m.x, y: m.y, time: BALANCE.effects.execute });
+  addEffect({ type: "text", text: "즉사!", x: m.x, y: m.y - 0.5, color: "#c070ff", time: BALANCE.effects.text });
+  killMonster(m, p.unit);
+}
+
 // 몬스터 1마리를 dt초만큼 길을 따라 이동시킨다
 function moveMonster(m, dt) {
   const path = BALANCE.map.path;
@@ -458,13 +599,15 @@ function getSlotAt(col, row) {
 function createUnit(typeKey, gradeKey) {
   // buff: 버퍼에게 받는 공격력·공속 증가 (매 프레임 다시 계산)
   // disabledTime / disabledKind: 공격 불가 남은 시간과 원인 ("freeze" 얼림, "curse" 저주, "burn" 화염)
-  return { type: typeKey, grade: gradeKey, cooldown: 0, buff: 0, disabledTime: 0, disabledKind: null };
+  // killBonus: 레온하르트 처치 보너스, skillTimer: 크로노아 시간 정지까지 남은 시간
+  const unit = { type: typeKey, grade: gradeKey, cooldown: 0, buff: 0, disabledTime: 0, disabledKind: null, killBonus: 0, skillTimer: 0 };
+  unit.skillTimer = getAbility(unit).stopInterval || 0;
+  return unit;
 }
 
-// 유닛의 특수 능력 수치 (일반·희귀 = normal, 영웅 = epic, 전설 = legendary)
-// 신화 능력은 9단계에서 추가하므로 지금은 빈 객체
+// 유닛의 특수 능력 수치 (일반·희귀 = normal, 영웅 = epic, 전설 = legendary, 신화 = 종류별 고유 능력)
 function getAbility(unit) {
-  if (unit.grade === "mythic") return {};
+  if (unit.grade === "mythic") return BALANCE.mythicUnits[unit.type].ability;
   const tiers = BALANCE.units[unit.type].ability;
   if (unit.grade === "legendary") return tiers.legendary;
   if (unit.grade === "epic") return tiers.epic;
@@ -484,20 +627,22 @@ function getUnitDisplayName(unit) {
 }
 
 // 유닛의 실제 능력치
-// 공격력: 기본 × 등급 배율(신화는 고유 수치) × (1 + 강화) × (1 + 버프)
+// 공격력: (기본 + 레온하르트 처치 보너스) × 등급 배율(신화는 1) × (1 + 강화) × (1 + 버프) × (1 + 세라피나)
 // 공속:   기본 × (1 + 능력 공속 증가) × (1 + 버프)
-// upgradeBonus: 강화로 늘어난 공격력 비율 (정보창 표시용)
+// upgradeBonus / seraphinaBonus: 정보창 표시용
 function getUnitStats(unit) {
   const data = getUnitData(unit);
   const ability = getAbility(unit);
   const mul = unit.grade === "mythic" ? 1 : BALANCE.grades[unit.grade].statMul;
   const upgradeBonus = getUpgradeBonus(unit.grade);
+  const seraphinaBonus = getSeraphinaBonus();
   const buff = unit.buff || 0;
   return {
-    damage: data.damage * mul * (1 + upgradeBonus) * (1 + buff),
+    damage: (data.damage + (unit.killBonus || 0)) * mul * (1 + upgradeBonus) * (1 + buff) * (1 + seraphinaBonus),
     attackSpeed: data.attackSpeed * (1 + (ability.attackSpeedBonus || 0)) * (1 + buff),
     range: data.range,
     upgradeBonus,
+    seraphinaBonus,
   };
 }
 
@@ -593,6 +738,7 @@ function summonUnit() {
 
   game.gold -= BALANCE.gold.summonCost;
   slot.units.push(unit);
+  if (gradeKey === "mythic") announceMythic(unit);
   return { unit, slot };
 }
 
@@ -754,6 +900,7 @@ function fireProjectile(unit, x, y, target, stats) {
     originX: x,
     originY: y,
     range: stats.range,
+    unit,                 // 쏜 유닛 (처치 기록용)
     unitType: unit.type,
     ability: getAbility(unit),
     isMythic: unit.grade === "mythic",
@@ -789,7 +936,7 @@ function castChainLightning(unit, x, y, first, damage) {
   addEffect({ type: "lightning", points: [{ x, y }, ...hit.map((m) => ({ x: m.x, y: m.y }))], time: BALANCE.effects.lightning });
 
   for (const m of hit) {
-    dealDamage(m, damage);
+    dealDamage(m, damage, unit);
     if (ability.shock) m.shockTime = Math.max(m.shockTime, ability.shock);
   }
 }
@@ -799,15 +946,20 @@ function applyHit(p) {
   const target = p.target;
   const a = p.ability;
 
-  // 신화는 9단계 전까지 기본 공격만
+  // 신화: 아스칼 브레스, 녹스 즉사, 나머지는 단일 피해 (크로노아/세라피나 능력은 공격과 별개)
   if (p.isMythic) {
-    dealDamage(target, p.damage);
+    if (p.unitType === "askal") {
+      castDragonBreath(p);
+    } else {
+      dealDamage(target, p.damage, p.unit);
+      if (p.unitType === "nox") tryExecute(p);
+    }
     return;
   }
 
   switch (p.unitType) {
     case "knight": {
-      dealDamage(target, p.damage);
+      dealDamage(target, p.damage, p.unit);
       // 전설: 사거리 안 몬스터 전부 기절 / 그 외: 맞은 몬스터만
       const stunned = a.stunAll ? monstersInRange(p.originX, p.originY, p.range) : [target];
       for (const m of stunned) m.stunTime = Math.max(m.stunTime, a.stun);
@@ -821,23 +973,23 @@ function applyHit(p) {
         damage *= a.critMul;
         addEffect({ type: "text", text: "치명타!", x: target.x, y: target.y - 0.5, color: "#ff5a5a", time: BALANCE.effects.text });
       }
-      dealDamage(target, damage);
+      dealDamage(target, damage, p.unit);
       break;
     }
 
     case "bomber": {
       const cx = target.x;
       const cy = target.y;
-      for (const m of monstersInRange(cx, cy, a.splash)) dealDamage(m, p.damage);
+      for (const m of monstersInRange(cx, cy, a.splash)) dealDamage(m, p.damage, p.unit);
       addEffect({ type: "explosion", x: cx, y: cy, radius: a.splash, time: BALANCE.effects.explosion });
       if (a.fireDuration) {
-        game.fires.push({ x: cx, y: cy, radius: a.splash, dps: p.damage * a.fireDpsRatio, time: a.fireDuration, maxTime: a.fireDuration });
+        game.fires.push({ x: cx, y: cy, radius: a.splash, dps: p.damage * a.fireDpsRatio, time: a.fireDuration, maxTime: a.fireDuration, source: p.unit });
       }
       break;
     }
 
     case "ice": {
-      dealDamage(target, p.damage);
+      dealDamage(target, p.damage, p.unit);
       applySlow(target, a.slow, a.slowDuration);
       if (a.freezeChance && Math.random() < a.freezeChance) {
         applyFreeze(target, a.freezeDuration);
@@ -846,7 +998,7 @@ function applyHit(p) {
     }
 
     default: // 궁수, 버퍼: 단일 피해
-      dealDamage(target, p.damage);
+      dealDamage(target, p.damage, p.unit);
   }
 }
 
@@ -858,6 +1010,15 @@ function updateUnits(dt) {
       unit.disabledTime = Math.max(0, unit.disabledTime - dt);
       if (unit.disabledTime === 0) unit.disabledKind = null;
       continue;
+    }
+
+    // 크로노아: 주기마다 시간 정지 (몬스터가 없으면 나올 때까지 대기)
+    if (unit.grade === "mythic" && unit.type === "chronoa") {
+      unit.skillTimer = Math.max(0, unit.skillTimer - dt);
+      if (unit.skillTimer === 0 && game.monsters.some((m) => !m.gone)) {
+        castTimeStop(unit);
+        unit.skillTimer = getAbility(unit).stopInterval;
+      }
     }
 
     unit.cooldown -= dt;
@@ -911,7 +1072,7 @@ function updateProjectiles(dt) {
 function updateFires(dt) {
   for (const f of game.fires) {
     const burn = Math.min(dt, f.time); // 남은 시간보다 더 태우지 않게
-    for (const m of monstersInRange(f.x, f.y, f.radius)) dealDamage(m, f.dps * burn);
+    for (const m of monstersInRange(f.x, f.y, f.radius)) dealDamage(m, f.dps * burn, f.source);
     f.time -= dt;
   }
   game.fires = game.fires.filter((f) => f.time > 0);

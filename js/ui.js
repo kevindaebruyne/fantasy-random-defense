@@ -354,6 +354,27 @@ function drawMonsters() {
     ctx.fillStyle = "#e33";
     ctx.fillRect(barX, barY, barW * (m.hp / m.maxHp), barH);
 
+    // 화상 (아스칼): 주황 테두리가 일렁임
+    if (m.burnTime > 0) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(255, 120, 30, " + (0.6 + 0.4 * Math.sin(now / 60)) + ")";
+      traceShape(type.shape, px, py, radius + 2);
+      ctx.stroke();
+    }
+
+    // 시간 정지 (크로노아): 보라 링 + 모래시계
+    if (m.timeStopTime > 0) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#b89bff";
+      ctx.beginPath();
+      ctx.arc(px, py, radius + 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("⏳", px + radius, py + radius);
+    }
+
     // 기절: 체력바 위에 별 2개가 빙글빙글
     if (m.stunTime > 0) {
       for (let i = 0; i < 2; i++) {
@@ -395,6 +416,34 @@ function drawEffects() {
       ctx.lineWidth = 3;
       ctx.strokeStyle = "#ffb14a";
       ctx.stroke();
+    } else if (e.type === "breath") {
+      // 아스칼 브레스: 길을 따라 굵은 불꽃 띠
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (const [width, color] of [[TILE * 0.9, "rgba(255, 90, 20, 0.55)"], [TILE * 0.45, "rgba(255, 220, 120, 0.8)"]]) {
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        for (let d = e.from; d <= e.to + 0.001; d += 0.25) {
+          const pt = getPathPoint(Math.min(d, e.to));
+          if (d === e.from) ctx.moveTo(pt.x * TILE, pt.y * TILE);
+          else ctx.lineTo(pt.x * TILE, pt.y * TILE);
+        }
+        ctx.stroke();
+      }
+      ctx.lineCap = "butt";
+      ctx.lineJoin = "miter";
+    } else if (e.type === "execute") {
+      // 녹스 즉사: 보라색 어둠이 빨려 들어가듯 줄어드는 원
+      ctx.beginPath();
+      ctx.arc(e.x * TILE, e.y * TILE, TILE * (0.2 + 0.6 * t), 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(60, 0, 90, 0.7)";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#c070ff";
+      ctx.stroke();
+    } else if (e.type === "timeStop") {
+      // 크로노아 시간 정지: 화면 전체가 보랏빛 (화면 효과는 아래 drawTimeStopTint에서)
     } else if (e.type === "rowFire") {
       // 드래곤 화염 숨결: 가로 한 줄 전체가 불타오름
       const y = e.row * TILE;
@@ -462,8 +511,22 @@ function pct(n) {
 
 // 특수 능력 설명 (balance.js 수치로 만든다)
 function getAbilityText(unit) {
-  if (unit.grade === "mythic") return "신화 능력은 9단계에서 추가";
   const a = getAbility(unit);
+  if (unit.grade === "mythic") {
+    switch (unit.type) {
+      case "askal":
+        return "길 " + a.breathLength + "칸 브레스, " + a.burnDuration + "초 화상 (초당 " + pct(a.burnDpsRatio) + ")";
+      case "chronoa":
+        return a.stopInterval + "초마다 전체 몬스터 " + a.stopDuration + "초 정지 (보스 " + a.bossStopDuration + "초)";
+      case "leonhart":
+        return "처치마다 공격력 +" + a.killBonus + " (최대 +" + a.maxKillBonus + ")";
+      case "seraphina":
+        return "전체 유닛 공격력 +" + pct(a.allDamageBonus) + ", 웨이브마다 생명력 감소 " + a.lifeShieldPerWave + "회 막음";
+      case "nox":
+        return "체력 " + pct(a.executeBelow) + " 이하 몬스터 즉사 (보스 제외)";
+    }
+    return "";
+  }
   switch (unit.type) {
     case "archer":
       return "화살 " + a.shots + "발" + (a.attackSpeedBonus ? ", 공속 +" + pct(a.attackSpeedBonus) : "");
@@ -508,6 +571,62 @@ function flushTooltip() {
   ctx.font = "12px sans-serif";
   ctx.fillStyle = "#f0e6d2";
   ctx.fillText(t.detail, x + 8, y + 22);
+}
+
+// 크로노아 시간 정지 중: 화면 전체에 보랏빛 + 가운데 큰 시계
+function drawTimeStopTint() {
+  const e = game.effects.find((fx) => fx.type === "timeStop");
+  if (!e) return;
+  const t = e.time / e.maxTime;
+  ctx.fillStyle = "rgba(110, 80, 200, " + (0.12 + 0.18 * t) + ")";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.globalAlpha = 0.25 * t;
+  ctx.font = "120px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("⏳", canvas.width / 2, canvas.height / 2);
+  ctx.globalAlpha = 1;
+}
+
+// 신화 등장: 화면이 하얗게 번쩍인 뒤 큰 문구가 잠깐 떠 있음
+let mythicBanner = null; // { text, color, start, duration }
+function showMythicBanner(text, color, duration) {
+  mythicBanner = { text, color, start: performance.now(), duration: duration * 1000 };
+}
+
+function drawMythicBanner() {
+  if (!mythicBanner) return;
+  const elapsed = performance.now() - mythicBanner.start;
+  if (elapsed > mythicBanner.duration) {
+    mythicBanner = null;
+    return;
+  }
+
+  // 번쩍임 (처음 잠깐)
+  const flashMs = BALANCE.effects.mythicFlash * 1000;
+  if (elapsed < flashMs) {
+    ctx.fillStyle = "rgba(255, 255, 255, " + 0.8 * (1 - elapsed / flashMs) + ")";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  // 큰 문구 (마지막 0.5초 동안 흐려짐)
+  const fadeOut = Math.min(1, (mythicBanner.duration - elapsed) / 500);
+  const pop = Math.min(1, elapsed / 200); // 처음에 커지면서 등장
+  ctx.globalAlpha = fadeOut;
+  ctx.fillStyle = "rgba(10, 5, 15, 0.7)";
+  ctx.fillRect(0, canvas.height / 2 - 45, canvas.width, 90);
+  ctx.font = "bold " + Math.round(40 * (0.7 + 0.3 * pop)) + "px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = mythicBanner.color;
+  ctx.shadowBlur = 25;
+  ctx.fillStyle = "#fff";
+  ctx.fillText(mythicBanner.text, canvas.width / 2, canvas.height / 2);
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = mythicBanner.color;
+  ctx.strokeText(mythicBanner.text, canvas.width / 2, canvas.height / 2);
+  ctx.globalAlpha = 1;
 }
 
 // 화면 위 보스 체력바 + 남은 시간
@@ -586,7 +705,9 @@ function render() {
   drawMonsters();
   drawProjectiles();
   drawEffects();
+  drawTimeStopTint();
   drawBossBar();
+  drawMythicBanner();
   drawDraggedUnit();
   flushTooltip();
   if (game.isGameOver) {
@@ -680,6 +801,9 @@ const btnSell = document.getElementById("btnSell");
 const btnCloseInfo = document.getElementById("btnCloseInfo");
 const btnDebugBoss = document.getElementById("btnDebugBoss");
 const btnDebugGold = document.getElementById("btnDebugGold");
+const btnDebugMythic = document.getElementById("btnDebugMythic");
+const elShieldStat = document.getElementById("shieldStat");
+const elShield = document.getElementById("shield");
 
 document.getElementById("totalWaves").textContent = BALANCE.wave.totalWaves;
 document.getElementById("slotsTotal").textContent = BALANCE.map.slots.length;
@@ -688,6 +812,7 @@ btnSummon.textContent = "소환 (" + BALANCE.gold.summonCost + "골드)";
 // 테스트용 버튼은 DEBUG가 true일 때만 보임
 btnDebugBoss.hidden = !DEBUG;
 btnDebugGold.hidden = !DEBUG;
+btnDebugMythic.hidden = !DEBUG;
 btnDebugGold.textContent = "골드 +" + BALANCE.debug.goldAmount;
 
 // 버튼 옆에 잠깐 안내 문구 표시 (duration: 초)
@@ -700,10 +825,12 @@ function showMessage(text, color = "#ff6b6b", duration = BALANCE.messages.normal
 }
 
 // game.js가 쌓아 둔 알림을 꺼내서 표시 (한 프레임에 여러 개면 마지막 것이 보임)
+// big: 신화 등장처럼 화면 가운데 크게 띄우는 알림
 function flushGameEvents() {
   while (game.events.length > 0) {
     const e = game.events.shift();
-    showMessage(e.text, e.color, e.duration);
+    if (e.big) showMythicBanner(e.text, e.color, e.duration);
+    else showMessage(e.text, e.color, e.duration);
   }
 }
 
@@ -716,7 +843,7 @@ function selectUnit(unit) {
 // 정보창 내용을 바꾸는 값들 (버프, 공격 불가, 강화 레벨). 이 값이 달라지면 정보창을 다시 그린다
 function getInfoKey(unit) {
   if (!unit) return "";
-  return unit.buff + "|" + (unit.disabledTime > 0) + "|" + getUpgradeLevel(unit.grade);
+  return [unit.buff, unit.disabledTime > 0, getUpgradeLevel(unit.grade), unit.killBonus, getSeraphinaBonus()].join("|");
 }
 let shownInfoKey = "";
 
@@ -740,6 +867,8 @@ function renderInfoPanel() {
     '<span>등급 <b style="color:' + grade.color + '">' + grade.name + "</b></span>" +
     "<span>공격력 <b>" + fmt(stats.damage) + "</b>" +
     (stats.upgradeBonus > 0 ? ' <span class="upgraded">(+' + pct(stats.upgradeBonus) + " 강화)</span>" : "") + "</span>" +
+    (selectedUnit.killBonus > 0 ? '<span class="killbonus">처치 보너스 +' + selectedUnit.killBonus + "</span>" : "") +
+    (stats.seraphinaBonus > 0 ? '<span class="blessed">성녀의 축복 +' + pct(stats.seraphinaBonus) + "</span>" : "") +
     "<span>공속 <b>" + fmt(stats.attackSpeed) + "</b>/초</span>" +
     "<span>사거리 <b>" + range + "</b></span>" +
     (selectedUnit.buff > 0 ? '<span class="buffed">버프 +' + pct(selectedUnit.buff) + "</span>" : "") +
@@ -761,6 +890,16 @@ function updateHud() {
   elWave.textContent = game.wave;
   elSlotsUsed.textContent = game.slots.length - getEmptySlots().length;
   elRemaining.textContent = game.monsters.length + game.spawnQueue.length;
+
+  // 세라피나 보호막: 세라피나가 있을 때만 표시
+  const hasShield = hasMythic("seraphina");
+  elShieldStat.hidden = !hasShield;
+  if (hasShield) {
+    const left = getShieldsLeft();
+    elShield.textContent = left > 0 ? "준비 (" + left + ")" : "사용됨";
+    elShieldStat.classList.toggle("used", left === 0);
+  }
+  btnDebugMythic.disabled = isGameEnded() || getEmptySlots().length === 0;
   btnSummon.disabled = !canSummon();
   updateUpgradePanel();
   btnSell.disabled = isGameEnded();
@@ -856,6 +995,10 @@ btnDebugBoss.addEventListener("click", () => {
   if (debugSkipToNextBoss()) {
     showMessage("다음 웨이브가 보스 웨이브(" + (game.wave + 1) + ")입니다", "#a8acc4");
   }
+});
+
+btnDebugMythic.addEventListener("click", () => {
+  if (!debugSummonMythic()) showMessage("빈 칸이 없습니다");
 });
 
 btnDebugGold.addEventListener("click", () => {
