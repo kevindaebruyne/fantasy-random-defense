@@ -294,28 +294,29 @@ const BALANCE = {
   },
 
   // ---------- 보스 ----------
-  // hpMul: 그 웨이브 일반 몬스터 체력의 배율, isBoss: 저격수 보스 추가 피해 등에 사용
+  // hpMul: 그 웨이브 일반 몬스터 체력의 배율 (12단계 조정: 모두 60 → 40/45/22/6, 뒤 웨이브일수록 기본 체력이 크게 올라서 배율은 낮춤)
+  // isBoss: 저격수 보스 추가 피해 등에 사용
   // immuneSlow / immuneFreeze: 둔화 / 얼림 면역
   bosses: {
     goblinChief: {
-      name: "고블린 족장", hpMul: 60, speed: 0.35, lifeDamage: 10, color: "#4f8a2a", radius: 0.5, shape: "circle", isBoss: true,
+      name: "고블린 족장", hpMul: 40, speed: 0.35, lifeDamage: 10, color: "#4f8a2a", radius: 0.5, shape: "circle", isBoss: true,
       // 체력이 summonAt 비율이 될 때마다 summonType 몬스터 summonCount마리 소환
       ability: { summonAt: [0.5, 0.25], summonCount: 5, summonType: "normal" },
     },
     iceGiant: {
-      name: "얼음 거인", hpMul: 60, speed: 0.35, lifeDamage: 10, color: "#8fd8ff", radius: 0.5, shape: "circle", isBoss: true,
+      name: "얼음 거인", hpMul: 45, speed: 0.35, lifeDamage: 10, color: "#8fd8ff", radius: 0.5, shape: "circle", isBoss: true,
       immuneSlow: true, immuneFreeze: true,
       // freezeInterval초마다 freezeRange칸 안 유닛 하나를 freezeDuration초간 얼림 (공격 불가)
       ability: { freezeInterval: 10, freezeRange: 3, freezeDuration: 3 },
     },
     lich: {
-      name: "리치", hpMul: 60, speed: 0.35, lifeDamage: 10, color: "#6a3fa0", radius: 0.5, shape: "circle", isBoss: true,
+      name: "리치", hpMul: 22, speed: 0.35, lifeDamage: 10, color: "#6a3fa0", radius: 0.5, shape: "circle", isBoss: true,
       // 영혼 흡수: absorbRange칸 안에서 몬스터가 죽으면 최대 체력 absorbHeal 회복 + 받는 피해 absorbArmor 감소 (최대 maxArmor)
       // 저주: curseInterval초마다 랜덤 유닛 하나 curseDuration초간 공격 불가
       ability: { absorbRange: 2, absorbHeal: 0.05, absorbArmor: 0.05, maxArmor: 0.5, curseInterval: 15, curseDuration: 5 },
     },
     dragon: {
-      name: "고대 드래곤", hpMul: 60, speed: 0.35, lifeDamage: 10, color: "#c0392b", radius: 0.55, shape: "circle", isBoss: true,
+      name: "고대 드래곤", hpMul: 6, speed: 0.35, lifeDamage: 10, color: "#c0392b", radius: 0.55, shape: "circle", isBoss: true,
       // 비늘 갑옷: 체력 armorBelow 이하에서 받는 피해 armorReduction 감소
       // 화염 숨결: breathInterval초마다 배치 칸 가로 한 줄 유닛 breathDuration초간 공격 불가
       // 분노: 체력 enrageBelow 이하에서 이동속도 enrageSpeedMul배
@@ -326,7 +327,7 @@ const BALANCE = {
   boss: {
     waves: { 10: "goblinChief", 20: "iceGiant", 30: "lich", 40: "dragon" },
     timeLimit: 90,        // 이 시간 안에 못 잡으면 보스가 바로 출구로 감 (초)
-    minionCount: 10,      // 보스 웨이브에 함께 나오는 졸개 수
+    minionCount: 5,       // 보스 웨이브에 함께 나오는 졸개 수 (12단계 조정: 10 → 5)
     minionType: "normal",
   },
 
@@ -335,7 +336,7 @@ const BALANCE = {
     totalWaves: 40,       // 이 웨이브 보스를 잡으면 클리어
     spawnInterval: 0.8,   // 몬스터 등장 간격 (초)
     baseHp: 35,           // 1웨이브 일반 몬스터 체력
-    hpGrowth: 1.14,       // 웨이브마다 체력 배율
+    hpGrowth: 1.225,      // 웨이브마다 체력 배율 (12단계 조정: 1.14 → 1.225)
 
     // 웨이브 구간별 몬스터 구성 (보스 웨이브 제외)
     composition: [
