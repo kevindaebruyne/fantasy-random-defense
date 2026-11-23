@@ -81,15 +81,80 @@ const BALANCE = {
   // ---------- 유닛 7종 (일반 등급 기준 능력치) ----------
   // damage: 공격력, attackSpeed: 초당 공격 횟수, range: 사거리(칸, Infinity = 맵 전체)
   // legendaryName: 전설 등급일 때 이름, symbol: 유닛 안에 표시할 글자
-  // 특수 능력(기절, 연쇄, 둔화 등)은 6단계에서 추가
+  //
+  // ability: 특수 능력. normal = 일반·희귀, epic = 영웅, legendary = 전설
+  //   궁수     shots: 화살 수 (화살마다 다른 몬스터), attackSpeedBonus: 공속 증가
+  //   기사     stun: 기절 시간(초), stunAll: 사거리 안 몬스터 전부 기절
+  //   버퍼     buffRange: 버프 범위(칸), buffBonus: 공격력·공속 증가 (겹치지 않고 가장 큰 값만)
+  //   번개술사 chain: 연쇄 수(첫 대상 포함), chainRange: 다음 대상까지 최대 거리(칸), shock: 감전(정지) 시간
+  //   저격수   bossBonus: 보스 추가 피해, critChance: 치명타 확률, critMul: 치명타 배율
+  //   폭탄병   splash: 폭발 반지름(칸), fireDuration: 불길 지속(초), fireDpsRatio: 불길 초당 피해 (공격력 대비)
+  //   얼음술사 slow: 이동속도 감소, slowDuration: 둔화 시간(초) (겹치지 않고 가장 강한 것만)
+  //            freezeChance: 얼림 확률, freezeDuration: 얼림 시간(초)
   units: {
-    archer:    { name: "궁수",     legendaryName: "바람의 명궁", damage: 10, attackSpeed: 1.5, range: 3,        color: "#3f8fd8", symbol: "궁" },
-    knight:    { name: "기사",     legendaryName: "성기사",      damage: 20, attackSpeed: 0.8, range: 1,        color: "#8a8f9e", symbol: "기" },
-    buffer:    { name: "버퍼",     legendaryName: "대현자",      damage: 5,  attackSpeed: 1.0, range: 2,        color: "#3fae6a", symbol: "버" },
-    lightning: { name: "번개술사", legendaryName: "뇌신",        damage: 8,  attackSpeed: 1.0, range: 3,        color: "#d8c23f", symbol: "번" },
-    sniper:    { name: "저격수",   legendaryName: "매의 눈",     damage: 50, attackSpeed: 0.4, range: Infinity, color: "#6b5a3f", symbol: "저" },
-    bomber:    { name: "폭탄병",   legendaryName: "화염 술사",   damage: 12, attackSpeed: 0.7, range: 2.5,      color: "#d8603f", symbol: "폭" },
-    ice:       { name: "얼음술사", legendaryName: "서리 여왕",   damage: 6,  attackSpeed: 1.0, range: 2.5,      color: "#6fd0e8", symbol: "얼" },
+    archer: {
+      name: "궁수", legendaryName: "바람의 명궁", damage: 10, attackSpeed: 1.5, range: 3, color: "#3f8fd8", symbol: "궁",
+      ability: {
+        normal:    { shots: 1 },
+        epic:      { shots: 2 },
+        legendary: { shots: 3, attackSpeedBonus: 0.5 },
+      },
+    },
+    knight: {
+      name: "기사", legendaryName: "성기사", damage: 20, attackSpeed: 0.8, range: 1, color: "#8a8f9e", symbol: "기",
+      ability: {
+        normal:    { stun: 0.3 },
+        epic:      { stun: 0.6 },
+        legendary: { stun: 0.6, stunAll: true },
+      },
+    },
+    buffer: {
+      name: "버퍼", legendaryName: "대현자", damage: 5, attackSpeed: 1.0, range: 2, color: "#3fae6a", symbol: "버",
+      ability: {
+        normal:    { buffRange: 2, buffBonus: 0.10 },
+        epic:      { buffRange: 2, buffBonus: 0.20 },
+        legendary: { buffRange: 3, buffBonus: 0.35 },
+      },
+    },
+    lightning: {
+      name: "번개술사", legendaryName: "뇌신", damage: 8, attackSpeed: 1.0, range: 3, color: "#d8c23f", symbol: "번",
+      ability: {
+        normal:    { chain: 3, chainRange: 2 },
+        epic:      { chain: 5, chainRange: 2 },
+        legendary: { chain: 8, chainRange: 2, shock: 0.5 },
+      },
+    },
+    sniper: {
+      name: "저격수", legendaryName: "매의 눈", damage: 50, attackSpeed: 0.4, range: Infinity, color: "#6b5a3f", symbol: "저",
+      ability: {
+        normal:    { bossBonus: 0.5 },
+        epic:      { bossBonus: 1.0 },
+        legendary: { bossBonus: 1.0, critChance: 0.3, critMul: 3 },
+      },
+    },
+    bomber: {
+      name: "폭탄병", legendaryName: "화염 술사", damage: 12, attackSpeed: 0.7, range: 2.5, color: "#d8603f", symbol: "폭",
+      ability: {
+        normal:    { splash: 1 },
+        epic:      { splash: 1.5 },
+        legendary: { splash: 1.5, fireDuration: 3, fireDpsRatio: 0.3 },
+      },
+    },
+    ice: {
+      name: "얼음술사", legendaryName: "서리 여왕", damage: 6, attackSpeed: 1.0, range: 2.5, color: "#6fd0e8", symbol: "얼",
+      ability: {
+        normal:    { slow: 0.2, slowDuration: 2 },
+        epic:      { slow: 0.3, slowDuration: 2 },
+        legendary: { slow: 0.4, slowDuration: 2, freezeChance: 0.1, freezeDuration: 1 },
+      },
+    },
+  },
+
+  // ---------- 효과 표시 시간 (초, 화면용) ----------
+  effects: {
+    lightning: 0.18,  // 번개 선
+    explosion: 0.3,   // 폭발 원
+    text: 0.7,        // "치명타!" 같은 글자
   },
 
   // ---------- 신화 유닛 5종 (고유 능력치, 등급 배율 없음) ----------
@@ -114,8 +179,9 @@ const BALANCE = {
 
   // ---------- 몬스터 종류 ----------
   // hpMul: 웨이브 체력에 곱하는 배율, speed: 초당 이동 칸 수, lifeDamage: 출구 도달 시 생명력 감소
+  // isBoss: 보스 여부 (저격수 보스 추가 피해 등에 사용, 보스는 7단계에서 추가)
   monsters: {
-    normal: { name: "일반", hpMul: 1, speed: 1, lifeDamage: 1, color: "#7bc96f", radius: 0.3 },
+    normal: { name: "일반", hpMul: 1, speed: 1, lifeDamage: 1, color: "#7bc96f", radius: 0.3, isBoss: false },
   },
 
   // ---------- 웨이브 ----------

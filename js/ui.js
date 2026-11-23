@@ -181,6 +181,16 @@ function drawUnitIcon(unit, x, y, scale) {
   ctx.strokeStyle = grade.color;
   ctx.stroke();
 
+  // 버프 받는 유닛: 초록 테두리가 반짝임
+  if (unit.buff > 0) {
+    const pulse = 0.45 + 0.45 * Math.sin(performance.now() / 150);
+    ctx.beginPath();
+    ctx.arc(x, y, radius + 3, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(140, 255, 140, " + pulse + ")";
+    ctx.stroke();
+  }
+
   ctx.font = "bold " + Math.round(15 * Math.max(scale, 0.8)) + "px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -220,21 +230,63 @@ function drawDraggedUnit() {
   drawUnitIcon(drag.unit, mouse.x * TILE, mouse.y * TILE, 1);
 }
 
+// 불길: 바닥에 깜빡이는 주황 원 (남은 시간이 줄수록 흐려짐)
+function drawFires() {
+  for (const f of game.fires) {
+    const flicker = 0.75 + 0.25 * Math.sin(performance.now() / 70 + f.x * 7);
+    ctx.globalAlpha = 0.45 * (f.time / f.maxTime) * flicker + 0.1;
+    ctx.beginPath();
+    ctx.arc(f.x * TILE, f.y * TILE, f.radius * TILE, 0, Math.PI * 2);
+    ctx.fillStyle = "#ff6a1f";
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+// 노란 별 (기절 표시)
+function drawStar(cx, cy, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rr = i % 2 === 0 ? r : r * 0.45;
+    const a = (Math.PI / 5) * i - Math.PI / 2;
+    ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fillStyle = "#ffe14a";
+  ctx.fill();
+}
+
 function drawMonsters() {
+  const now = performance.now();
   for (const m of game.monsters) {
     const type = BALANCE.monsters[m.type];
     const px = m.x * TILE;
     const py = m.y * TILE;
     const radius = type.radius * TILE;
+    const slowed = getSlowAmount(m) > 0;
+    const frozen = m.freezeTime > 0;
 
-    // 몸체
+    // 몸체: 얼림 = 하얀 하늘색, 둔화 = 파란색
     ctx.beginPath();
     ctx.arc(px, py, radius, 0, Math.PI * 2);
-    ctx.fillStyle = type.color;
+    ctx.fillStyle = frozen ? "#d4f4ff" : slowed ? "#4a8fe8" : type.color;
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "#1b1d2a";
+    ctx.lineWidth = frozen ? 3 : 2;
+    ctx.strokeStyle = frozen ? "#6fd0e8" : slowed ? "#1f4fa0" : "#1b1d2a";
     ctx.stroke();
+
+    // 감전: 몸 주변에 노란 지지직 선
+    if (m.shockTime > 0) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#fff36a";
+      for (let i = 0; i < 3; i++) {
+        const a = now / 60 + i * 2.1;
+        ctx.beginPath();
+        ctx.moveTo(px + Math.cos(a) * radius * 0.6, py + Math.sin(a) * radius * 0.6);
+        ctx.lineTo(px + Math.cos(a + 0.4) * radius * 1.4, py + Math.sin(a + 0.4) * radius * 1.4);
+        ctx.stroke();
+      }
+    }
 
     // 체력바
     const barW = TILE * 0.7;
@@ -245,6 +297,61 @@ function drawMonsters() {
     ctx.fillRect(barX, barY, barW, barH);
     ctx.fillStyle = "#e33";
     ctx.fillRect(barX, barY, barW * (m.hp / m.maxHp), barH);
+
+    // 기절: 체력바 위에 별 2개가 빙글빙글
+    if (m.stunTime > 0) {
+      for (let i = 0; i < 2; i++) {
+        const a = now / 200 + i * Math.PI;
+        drawStar(px + Math.cos(a) * 9, barY - 7 + Math.sin(a) * 3, 5);
+      }
+    }
+  }
+}
+
+// 화면 효과: 번개 선, 폭발 원, 글자
+function drawEffects() {
+  for (const e of game.effects) {
+    const t = e.time / e.maxTime; // 1 → 0으로 줄어듦
+    ctx.globalAlpha = t;
+
+    if (e.type === "lightning") {
+      // 점과 점 사이를 지그재그로 이어 번개처럼
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#fff36a";
+      ctx.beginPath();
+      ctx.moveTo(e.points[0].x * TILE, e.points[0].y * TILE);
+      for (let i = 1; i < e.points.length; i++) {
+        const a = e.points[i - 1];
+        const b = e.points[i];
+        const mx = (a.x + b.x) / 2 + (Math.random() - 0.5) * 0.3;
+        const my = (a.y + b.y) / 2 + (Math.random() - 0.5) * 0.3;
+        ctx.lineTo(mx * TILE, my * TILE);
+        ctx.lineTo(b.x * TILE, b.y * TILE);
+      }
+      ctx.stroke();
+    } else if (e.type === "explosion") {
+      // 커지면서 사라지는 원
+      const r = e.radius * TILE * (1.1 - t * 0.4);
+      ctx.beginPath();
+      ctx.arc(e.x * TILE, e.y * TILE, r, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255, 140, 50, 0.35)";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#ffb14a";
+      ctx.stroke();
+    } else if (e.type === "text") {
+      // 위로 떠오르는 글자
+      ctx.font = "bold 14px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.7)";
+      const ty = (e.y - (1 - t) * 0.5) * TILE;
+      ctx.strokeText(e.text, e.x * TILE, ty);
+      ctx.fillStyle = e.color;
+      ctx.fillText(e.text, e.x * TILE, ty);
+    }
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -273,10 +380,42 @@ function setTooltip(slot, unit) {
   pendingTooltip = {
     x: (slot.col + 0.5) * TILE,
     y: slot.row * TILE - 4,
-    title: grade.name + " " + getUnitDisplayName(unit),
-    detail: "공격력 " + stats.damage + " · 공속 " + stats.attackSpeed + " · 사거리 " + range,
+    title: grade.name + " " + getUnitDisplayName(unit) + " - " + getAbilityText(unit),
+    detail: "공격력 " + fmt(stats.damage) + " · 공속 " + fmt(stats.attackSpeed) + " · 사거리 " + range,
     color: grade.color,
   };
+}
+
+// 소수점 둘째 자리까지만 (10.000001 → 10)
+function fmt(n) {
+  return Math.round(n * 100) / 100;
+}
+
+function pct(n) {
+  return Math.round(n * 100) + "%";
+}
+
+// 특수 능력 설명 (balance.js 수치로 만든다)
+function getAbilityText(unit) {
+  if (unit.grade === "mythic") return "신화 능력은 9단계에서 추가";
+  const a = getAbility(unit);
+  switch (unit.type) {
+    case "archer":
+      return "화살 " + a.shots + "발" + (a.attackSpeedBonus ? ", 공속 +" + pct(a.attackSpeedBonus) : "");
+    case "knight":
+      return (a.stunAll ? "사거리 안 몬스터 전부 " : "") + "기절 " + a.stun + "초";
+    case "buffer":
+      return a.buffRange + "칸 안 유닛 공격력·공속 +" + pct(a.buffBonus);
+    case "lightning":
+      return a.chain + "마리 연쇄" + (a.shock ? ", 감전 " + a.shock + "초" : "");
+    case "sniper":
+      return "보스 피해 +" + pct(a.bossBonus) + (a.critChance ? ", 치명타 " + pct(a.critChance) + " (" + a.critMul + "배)" : "");
+    case "bomber":
+      return "폭발 범위 " + a.splash + "칸" + (a.fireDuration ? ", 불길 " + a.fireDuration + "초 (초당 " + pct(a.fireDpsRatio) + ")" : "");
+    case "ice":
+      return a.slowDuration + "초간 이동속도 -" + pct(a.slow) + (a.freezeChance ? ", " + pct(a.freezeChance) + " 확률로 " + a.freezeDuration + "초 얼림" : "");
+  }
+  return "";
 }
 
 function flushTooltip() {
@@ -327,8 +466,10 @@ function render() {
   drawSlots();
   drawRanges();
   drawUnits();
+  drawFires();
   drawMonsters();
   drawProjectiles();
+  drawEffects();
   drawDraggedUnit();
   flushTooltip();
   if (game.isGameOver) {
@@ -440,8 +581,12 @@ function selectUnit(unit) {
   renderInfoPanel();
 }
 
-// 정보창: 이름, 등급, 공격력, 공속, 사거리, 판매 가격 (글자는 모두 balance.js 데이터)
+// 정보창에 마지막으로 표시한 버프 값 (바뀌면 다시 그림)
+let shownBuff = 0;
+
+// 정보창: 이름, 등급, 공격력, 공속, 사거리, 판매 가격, 능력 (글자는 모두 balance.js 데이터)
 function renderInfoPanel() {
+  shownBuff = selectedUnit ? selectedUnit.buff : 0;
   if (!selectedUnit) {
     elInfoContent.innerHTML = '<span class="muted">유닛 클릭: 정보 보기 · 드래그: 다른 칸으로 이동 (같은 등급 2명 칸에 놓으면 합성)</span>';
     btnSell.hidden = true;
@@ -457,18 +602,21 @@ function renderInfoPanel() {
   elInfoContent.innerHTML =
     '<span class="info-name" style="color:' + grade.color + '">' + getUnitDisplayName(selectedUnit) + "</span>" +
     '<span>등급 <b style="color:' + grade.color + '">' + grade.name + "</b></span>" +
-    "<span>공격력 <b>" + stats.damage + "</b></span>" +
-    "<span>공속 <b>" + stats.attackSpeed + "</b>/초</span>" +
+    "<span>공격력 <b>" + fmt(stats.damage) + "</b></span>" +
+    "<span>공속 <b>" + fmt(stats.attackSpeed) + "</b>/초</span>" +
     "<span>사거리 <b>" + range + "</b></span>" +
-    "<span>판매 가격 <b>" + price + "골드</b></span>";
+    (selectedUnit.buff > 0 ? '<span class="buffed">버프 +' + pct(selectedUnit.buff) + "</span>" : "") +
+    "<span>판매 가격 <b>" + price + "골드</b></span>" +
+    '<span class="ability">능력: ' + getAbilityText(selectedUnit) + "</span>";
   btnSell.textContent = "판매 (+" + price + "골드)";
   btnSell.hidden = false;
   btnCloseInfo.hidden = false;
 }
 
 function updateHud() {
-  // 선택한 유닛이 합성/판매로 사라졌으면 정보창 닫기
+  // 선택한 유닛이 합성/판매로 사라졌으면 정보창 닫기, 버프가 바뀌었으면 다시 그리기
   if (selectedUnit && !findSlotOfUnit(selectedUnit)) selectUnit(null);
+  if (selectedUnit && selectedUnit.buff !== shownBuff) renderInfoPanel();
 
   elLife.textContent = game.life;
   elGold.textContent = game.gold;
