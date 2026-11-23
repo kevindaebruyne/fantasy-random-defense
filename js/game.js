@@ -2,50 +2,81 @@
 // game.js - 게임 로직 (웨이브, 이동, 공격, 소환, 합성)
 // 1단계: 몬스터가 입구에서 출구로 이동, 출구 도달 시 생명력 감소
 // 2단계: 배치 칸 + 궁수가 사거리 안 몬스터 공격
+// 3단계: 웨이브 1~40 진행 + 웨이브별 고정 골드
 // =============================================
 
 // 게임 상태 전체를 담는 객체
 const game = {
   life: 0,
-  wave: 0,
+  gold: 0,
+  wave: 0,           // 마지막으로 시작한 웨이브 번호 (0 = 아직 시작 전)
+  waveActive: false, // 웨이브 진행 중인지
   slots: [],         // 배치 칸 (칸마다 유닛 목록을 가진다)
   monsters: [],      // 맵 위에 있는 몬스터
   projectiles: [],   // 날아가는 화살
   spawnQueue: 0,     // 아직 나오지 않은 몬스터 수
   spawnTimer: 0,     // 다음 몬스터 등장까지 남은 시간
   isGameOver: false,
+  isCleared: false,
 };
 
 // 게임을 처음 상태로 되돌린다
 function resetGame() {
   game.life = BALANCE.player.startLife;
+  game.gold = BALANCE.gold.startGold;
   game.wave = 0;
+  game.waveActive = false;
   game.slots = BALANCE.map.slots.map((s) => ({ col: s.col, row: s.row, units: [] }));
   game.monsters = [];
   game.projectiles = [];
   game.spawnQueue = 0;
   game.spawnTimer = 0;
   game.isGameOver = false;
+  game.isCleared = false;
+}
+
+// 게임이 끝났는지 (패배 또는 클리어)
+function isGameEnded() {
+  return game.isGameOver || game.isCleared;
 }
 
 // ---------- 웨이브 ----------
 
-// 웨이브 번호에 따른 일반 몬스터 체력: 50 × 1.14^(웨이브 - 1)
+// 웨이브 번호에 따른 일반 몬스터 체력: 기본 체력 × 1.14^(웨이브 - 1)
 function getWaveHp(wave) {
   return Math.round(BALANCE.wave.baseHp * Math.pow(BALANCE.wave.hpGrowth, wave - 1));
 }
 
-// 웨이브가 진행 중인지 (나올 몬스터나 맵 위 몬스터가 남아 있음)
-function isWaveRunning() {
-  return game.spawnQueue > 0 || game.monsters.length > 0;
+// 웨이브 시작 시 받는 고정 골드
+function getWaveGold(wave) {
+  const entry = BALANCE.gold.waveGold.find((g) => wave >= g.from && wave <= g.to);
+  return entry ? entry.gold : 0;
 }
 
-// 테스트용 웨이브 시작 (3단계에서 정식 웨이브 시스템으로 바뀐다)
-function startWave() {
-  if (game.isGameOver || isWaveRunning()) return;
+// 다음 웨이브를 시작할 수 있는지
+function canStartNextWave() {
+  return !isGameEnded() && !game.waveActive && game.wave < BALANCE.wave.totalWaves;
+}
+
+// 다음 웨이브 시작: 웨이브 골드 지급 + 몬스터 출발
+function startNextWave() {
+  if (!canStartNextWave()) return;
   game.wave += 1;
+  game.waveActive = true;
+  game.gold += getWaveGold(game.wave);
   game.spawnQueue = BALANCE.wave.monsterCount;
   game.spawnTimer = 0; // 첫 몬스터는 바로 등장
+}
+
+// 몬스터가 다 나왔고 맵 위에도 없으면 웨이브 종료
+function checkWaveEnd() {
+  if (!game.waveActive) return;
+  if (game.spawnQueue > 0 || game.monsters.length > 0) return;
+
+  game.waveActive = false;
+  if (game.wave >= BALANCE.wave.totalWaves && game.life > 0) {
+    game.isCleared = true;
+  }
 }
 
 // ---------- 몬스터 ----------
@@ -125,13 +156,17 @@ function getUnitStats(unit) {
   };
 }
 
-// 테스트용: 빈 배치 칸에 일반 궁수 1명 배치 (4~5단계에서 소환/배치 규칙으로 바뀐다)
+// 테스트용: 빈 배치 칸에 일반 궁수 1명 배치, 20골드 소모 (4~5단계에서 소환/배치 규칙으로 바뀐다)
+// 결과: "ok" | "noSlot" (빈 배치 칸이 아님) | "noGold" (골드 부족) | "ended" (게임 끝)
 function placeTestArcher(col, row) {
-  if (game.isGameOver) return false;
+  if (isGameEnded()) return "ended";
   const slot = getSlotAt(col, row);
-  if (!slot || slot.units.length > 0) return false;
+  if (!slot || slot.units.length > 0) return "noSlot";
+  if (game.gold < BALANCE.gold.summonCost) return "noGold";
+
+  game.gold -= BALANCE.gold.summonCost;
   slot.units.push(createUnit("archer", "common"));
-  return true;
+  return "ok";
 }
 
 // (x, y)에서 사거리 안에 있는 몬스터 중 출구에 가장 가까운 몬스터
@@ -210,7 +245,7 @@ function updateProjectiles(dt) {
 
 // 매 프레임 호출: dt = 지난 프레임부터 흐른 시간(초)
 function updateGame(dt) {
-  if (game.isGameOver) return;
+  if (isGameEnded()) return;
 
   // 1) 몬스터 등장
   if (game.spawnQueue > 0) {
@@ -242,5 +277,9 @@ function updateGame(dt) {
   if (game.life <= 0) {
     game.life = 0;
     game.isGameOver = true;
+    return;
   }
+
+  // 6) 웨이브 종료 / 클리어 판정
+  checkWaveEnd();
 }

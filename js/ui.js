@@ -82,11 +82,13 @@ function drawSlots() {
     const size = TILE - pad * 2;
     const isHover = hoverTile && hoverTile.col === slot.col && hoverTile.row === slot.row;
     const isEmpty = slot.units.length === 0;
+    const canAfford = game.gold >= BALANCE.gold.summonCost;
 
-    ctx.fillStyle = isHover && isEmpty ? "#5a6a8a" : "#2c3550";
+    ctx.fillStyle = isHover && isEmpty ? (canAfford ? "#5a6a8a" : "#6a3a44") : "#2c3550";
     ctx.fillRect(x, y, size, size);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = isHover ? "#ffd76a" : "#8a93b8";
+    // 빈 칸에 올렸는데 골드가 부족하면 빨간 테두리
+    ctx.strokeStyle = isHover ? (isEmpty && !canAfford ? "#ff6b6b" : "#ffd76a") : "#8a93b8";
     ctx.strokeRect(x, y, size, size);
   }
 }
@@ -176,17 +178,19 @@ function drawProjectiles() {
   }
 }
 
-function drawGameOver() {
+// 게임 끝 화면 (패배 / 클리어)
+function drawEndScreen(title, titleColor, subText) {
   ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#ff5a5a";
-  ctx.font = "bold 48px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("패배", canvas.width / 2, canvas.height / 2 - 20);
+  ctx.fillStyle = titleColor;
+  ctx.font = "bold 48px sans-serif";
+  ctx.fillText(title, canvas.width / 2, canvas.height / 2 - 40);
   ctx.fillStyle = "#f0e6d2";
   ctx.font = "20px sans-serif";
-  ctx.fillText("'다시 시작'을 눌러 주세요", canvas.width / 2, canvas.height / 2 + 30);
+  ctx.fillText(subText, canvas.width / 2, canvas.height / 2 + 10);
+  ctx.fillText("'다시 시작'을 눌러 주세요", canvas.width / 2, canvas.height / 2 + 45);
 }
 
 // 매 프레임 화면 전체를 다시 그린다
@@ -197,7 +201,11 @@ function render() {
   drawUnits();
   drawMonsters();
   drawProjectiles();
-  if (game.isGameOver) drawGameOver();
+  if (game.isGameOver) {
+    drawEndScreen("게임 오버", "#ff5a5a", "웨이브 " + game.wave + "에서 패배했습니다");
+  } else if (game.isCleared) {
+    drawEndScreen("클리어!", "#ffd76a", BALANCE.wave.totalWaves + "웨이브를 모두 막아냈습니다 (생명력 " + game.life + ")");
+  }
   updateHud();
 }
 
@@ -211,38 +219,80 @@ function getTileFromMouse(e) {
   return { col: Math.floor(x / TILE), row: Math.floor(y / TILE) };
 }
 
+function updateCursor() {
+  if (!hoverTile || isGameEnded()) {
+    canvas.style.cursor = "default";
+    return;
+  }
+  const slot = getSlotAt(hoverTile.col, hoverTile.row);
+  if (!slot || slot.units.length > 0) {
+    canvas.style.cursor = "default";
+  } else if (game.gold < BALANCE.gold.summonCost) {
+    canvas.style.cursor = "not-allowed";
+  } else {
+    canvas.style.cursor = "pointer";
+  }
+}
+
 canvas.addEventListener("mousemove", (e) => {
   hoverTile = getTileFromMouse(e);
-  const slot = getSlotAt(hoverTile.col, hoverTile.row);
-  canvas.style.cursor = slot && slot.units.length === 0 ? "pointer" : "default";
 });
 
 canvas.addEventListener("mouseleave", () => {
   hoverTile = null;
-  canvas.style.cursor = "default";
 });
 
 canvas.addEventListener("click", (e) => {
   const tile = getTileFromMouse(e);
-  if (placeTestArcher(tile.col, tile.row)) {
-    canvas.style.cursor = "default";
+  const result = placeTestArcher(tile.col, tile.row);
+  if (result === "noGold") {
+    showMessage("골드가 부족합니다 (" + BALANCE.gold.summonCost + "골드 필요)");
   }
 });
 
 // ---------- 정보 표시 / 버튼 ----------
 
 const elLife = document.getElementById("life");
+const elGold = document.getElementById("gold");
 const elWave = document.getElementById("wave");
 const elRemaining = document.getElementById("remaining");
+const elMessage = document.getElementById("message");
 const btnWave = document.getElementById("btnWave");
 const btnRestart = document.getElementById("btnRestart");
 
-function updateHud() {
-  elLife.textContent = game.life;
-  elWave.textContent = game.wave;
-  elRemaining.textContent = game.monsters.length + game.spawnQueue;
-  btnWave.disabled = game.isGameOver || isWaveRunning();
+document.getElementById("totalWaves").textContent = BALANCE.wave.totalWaves;
+document.getElementById("costText").textContent = BALANCE.gold.summonCost;
+
+// 버튼 옆에 잠깐 안내 문구 표시
+let messageTimer = null;
+function showMessage(text) {
+  elMessage.textContent = text;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => (elMessage.textContent = ""), 1500);
 }
 
-btnWave.addEventListener("click", startWave);
-btnRestart.addEventListener("click", resetGame);
+function updateHud() {
+  elLife.textContent = game.life;
+  elGold.textContent = game.gold;
+  elWave.textContent = game.wave;
+  elRemaining.textContent = game.monsters.length + game.spawnQueue;
+
+  // 웨이브 버튼: 진행 중이면 비활성, 아니면 다음 웨이브 번호와 받을 골드 표시
+  btnWave.disabled = !canStartNextWave();
+  if (game.waveActive) {
+    btnWave.textContent = "웨이브 " + game.wave + " 진행 중...";
+  } else if (canStartNextWave()) {
+    const next = game.wave + 1;
+    btnWave.textContent = "다음 웨이브 (" + next + ") +" + getWaveGold(next) + "골드";
+  } else {
+    btnWave.textContent = "다음 웨이브";
+  }
+
+  updateCursor();
+}
+
+btnWave.addEventListener("click", startNextWave);
+btnRestart.addEventListener("click", () => {
+  resetGame();
+  elMessage.textContent = "";
+});

@@ -11,7 +11,8 @@
     <!-- 상단 정보 표시 -->
     <div id="hud">
       <div class="stat">❤️ 생명력 <span id="life">20</span></div>
-      <div class="stat">🌊 웨이브 <span id="wave">0</span></div>
+      <div class="stat">💰 골드 <span id="gold">60</span></div>
+      <div class="stat">🌊 웨이브 <span id="wave">0</span> / <span id="totalWaves">40</span></div>
       <div class="stat">👾 남은 몬스터 <span id="remaining">0</span></div>
     </div>
 
@@ -20,9 +21,10 @@
 
     <!-- 버튼 -->
     <div id="controls">
-      <button id="btnWave">테스트 웨이브 시작 (20마리)</button>
+      <button id="btnWave">다음 웨이브</button>
       <button id="btnRestart">다시 시작</button>
-      <span id="hint">테스트: 빈 배치 칸을 클릭하면 궁수가 배치됩니다</span>
+      <span id="hint">테스트: 빈 배치 칸 클릭 → 궁수 배치 (<span id="costText">20</span>골드)</span>
+      <span id="message"></span>
     </div>
   </div>
 

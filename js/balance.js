@@ -49,6 +49,18 @@ const BALANCE = {
     startLife: 20,
   },
 
+  // ---------- 골드 ----------
+  gold: {
+    startGold: 60,        // 웨이브 1 시작 전 골드
+    summonCost: 20,       // 소환 비용 (지금은 테스트 궁수 배치 비용)
+    // 웨이브 시작 시 받는 고정 골드 (from ~ to 웨이브)
+    waveGold: [
+      { from: 1,  to: 10, gold: 60 },
+      { from: 11, to: 25, gold: 100 },
+      { from: 26, to: 40, gold: 120 },
+    ],
+  },
+
   // ---------- 유닛 등급 ----------
   // statMul: 공격력 배율 (일반 기준)
   grades: {
@@ -74,9 +86,10 @@ const BALANCE = {
 
   // ---------- 웨이브 ----------
   wave: {
+    totalWaves: 40,       // 이 웨이브까지 버티면 클리어
     monsterCount: 20,     // 웨이브당 몬스터 수
     spawnInterval: 0.8,   // 몬스터 등장 간격 (초)
-    baseHp: 50,           // 1웨이브 일반 몬스터 체력
+    baseHp: 35,           // 1웨이브 일반 몬스터 체력
     hpGrowth: 1.14,       // 웨이브마다 체력 배율
   },
 };
