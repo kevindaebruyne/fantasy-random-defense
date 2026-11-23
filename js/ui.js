@@ -67,68 +67,38 @@ function getDragTarget() {
 
 // ---------- 그리기 ----------
 
+// 배경: 풀밭과 돌길은 한 번 그려 둔 그림을 복사, 동굴/성문은 매 프레임 (깃발이 펄럭임)
 function drawMap() {
   const { cols, rows } = BALANCE.map;
+  ctx.drawImage(Sprites.getBackground(TILE, cols, rows, pathTiles), 0, 0);
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const isPath = pathTiles.has(c + "," + r);
-      // 풀밭은 체크무늬, 길은 흙색
-      if (isPath) {
-        ctx.fillStyle = "#b8925a";
-      } else {
-        ctx.fillStyle = (c + r) % 2 === 0 ? "#3d6b3a" : "#386336";
-      }
-      ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
-    }
-  }
-
-  // 입구 / 출구 표시
   const path = BALANCE.map.path;
   const entry = path[0];
   const exit = path[path.length - 1];
-  drawLabel("입구", 0, entry.row, "#4fa3ff");
-  drawLabel("출구", cols - 1, exit.row, "#ff5a5a");
-}
-
-function drawLabel(text, col, row, color) {
-  ctx.fillStyle = color;
-  ctx.globalAlpha = 0.6;
-  ctx.fillRect(col * TILE, row * TILE, TILE, TILE);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = "#fff";
-  ctx.font = "bold 14px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, (col + 0.5) * TILE, (row + 0.5) * TILE);
+  Sprites.drawCave(ctx, TILE, entry.row);
+  Sprites.drawCastleGate(ctx, TILE, cols, exit.row, performance.now());
 }
 
 // 드래그 결과별 칸 테두리 색: 이동 초록, 합성 노랑, 불가 빨강
 const DROP_COLORS = { move: "#7ad46a", merge: "#ffd76a", invalid: "#ff6b6b" };
 
-// 배치 칸: 어두운 사각형 + 테두리. 드래그 중이면 놓을 칸을 결과 색으로 표시
+// 배치 칸: 돌 받침대. 드래그 중이면 놓을 칸을 결과 색으로, 마우스를 올린 칸은 금색으로
 function drawSlots() {
   const pad = 3;
   const target = getDragTarget();
   const hoverSlot = drag ? null : getSlotUnderMouse();
 
   for (const slot of game.slots) {
-    const x = slot.col * TILE + pad;
-    const y = slot.row * TILE + pad;
-    const size = TILE - pad * 2;
-
-    ctx.fillStyle = "#2c3550";
-    ctx.fillRect(x, y, size, size);
-
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "#8a93b8";
+    let color = "rgba(40, 30, 20, 0.9)";
+    let width = 2;
     if (target && target.slot === slot && DROP_COLORS[target.result.action]) {
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = DROP_COLORS[target.result.action];
+      color = DROP_COLORS[target.result.action];
+      width = 4;
     } else if (slot === hoverSlot) {
-      ctx.strokeStyle = "#ffd76a";
+      color = "#ffd76a";
+      width = 3;
     }
-    ctx.strokeRect(x, y, size, size);
+    Sprites.drawSlotBase(ctx, slot.col * TILE + pad, slot.row * TILE + pad, TILE - pad * 2, color, width);
   }
 }
 
@@ -165,40 +135,25 @@ function drawRanges() {
   }
 }
 
-// 유닛 아이콘: 종류 색 원 + 등급 색 테두리 + 이름 첫 글자
+// 유닛 아이콘: 캐릭터 그림 + 등급 색 테두리 + 이름 첫 글자 배지 (sprites.js)
 // x, y는 픽셀, scale은 1명일 때 1, 2명일 때 작게
 function drawUnitIcon(unit, x, y, scale) {
   const data = getUnitData(unit);
   const grade = BALANCE.grades[unit.grade];
   const isMythic = unit.grade === "mythic";
-  const radius = TILE * (isMythic ? 0.38 : 0.32) * scale;
-
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fillStyle = data.color;
-  ctx.fill();
-  ctx.lineWidth = (isMythic ? 5 : 4) * Math.max(scale, 0.75);
-  ctx.strokeStyle = grade.color;
-  ctx.stroke();
+  const radius = TILE * (isMythic ? 0.4 : 0.36) * scale;
 
   // 버프 받는 유닛: 초록 테두리가 반짝임
   if (unit.buff > 0) {
     const pulse = 0.45 + 0.45 * Math.sin(performance.now() / 150);
     ctx.beginPath();
-    ctx.arc(x, y, radius + 3, 0, Math.PI * 2);
+    ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
     ctx.lineWidth = 3;
     ctx.strokeStyle = "rgba(140, 255, 140, " + pulse + ")";
     ctx.stroke();
   }
 
-  ctx.font = "bold " + Math.round(15 * Math.max(scale, 0.8)) + "px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "rgba(0, 0, 0, 0.6)";
-  ctx.strokeText(data.symbol, x, y + 1); // 밝은 색 유닛에서도 글자가 보이게 외곽선
-  ctx.fillStyle = "#fff";
-  ctx.fillText(data.symbol, x, y + 1);
+  Sprites.drawUnit(ctx, unit, data, grade.color, x, y, radius);
 
   // 공격 불가 상태: 회색으로 덮고 원인별 색 테두리 + 표시
   if (unit.disabledTime > 0) {
@@ -234,7 +189,7 @@ const DISABLED_LOOKS = {
 // 칸 위의 유닛들 (드래그 중인 유닛은 제자리에 흐리게)
 function drawUnits() {
   for (const slot of game.slots) {
-    const scale = slot.units.length === 2 ? 0.62 : 1;
+    const scale = slot.units.length === 2 ? 0.58 : 1;
     slot.units.forEach((unit, index) => {
       const pos = getUnitPos(slot, index);
       const isDragged = drag && drag.active && drag.unit === unit;
@@ -315,19 +270,16 @@ function drawMonsters() {
       ctx.stroke();
     }
 
-    // 몸체: 얼림 = 하얀 하늘색, 둔화 = 파란색
-    traceShape(type.shape, px, py, radius);
-    ctx.fillStyle = frozen ? "#d4f4ff" : slowed ? "#4a8fe8" : type.color;
-    ctx.fill();
-    ctx.lineWidth = frozen ? 3 : 2;
-    ctx.strokeStyle = frozen ? "#6fd0e8" : slowed ? "#1f4fa0" : "#1b1d2a";
-    ctx.stroke();
+    // 몸체: 종류별 캐릭터 (sprites.js)
+    Sprites.drawMonster(ctx, m, type, px, py, radius, now);
 
-    // 엘리트: 금색 테두리
-    if (m.type === "elite") {
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#ffd76a";
-      traceShape(type.shape, px, py, radius + 3);
+    // 얼림 = 하얀 얼음 막, 둔화 = 파란 기운
+    if (frozen || slowed) {
+      traceShape(type.shape, px, py, radius * 1.05);
+      ctx.fillStyle = frozen ? "rgba(220, 245, 255, 0.6)" : "rgba(60, 130, 255, 0.35)";
+      ctx.fill();
+      ctx.lineWidth = frozen ? 3 : 2;
+      ctx.strokeStyle = frozen ? "#bff0ff" : "#4a8fe8";
       ctx.stroke();
     }
 
@@ -680,19 +632,22 @@ function drawBossBar() {
   ctx.fillText(Math.ceil(boss.hp).toLocaleString() + " / " + boss.maxHp.toLocaleString(), x + w / 2, y + h / 2 + 1);
 }
 
-// 게임 끝 화면 (패배 / 클리어)
-function drawEndScreen(title, titleColor, subText) {
-  ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = titleColor;
-  ctx.font = "bold 48px sans-serif";
-  ctx.fillText(title, canvas.width / 2, canvas.height / 2 - 40);
-  ctx.fillStyle = "#f0e6d2";
-  ctx.font = "20px sans-serif";
-  ctx.fillText(subText, canvas.width / 2, canvas.height / 2 + 10);
-  ctx.fillText("'다시 시작'을 눌러 주세요", canvas.width / 2, canvas.height / 2 + 45);
+// ---------- 화면 상태: 시작 전 / 일시정지 / 속도 (main.js가 읽음) ----------
+const uiState = {
+  started: false,  // 시작 화면에서 "게임 시작"을 눌렀는지
+  paused: false,   // 일시정지
+  speed: 1,        // 게임 속도 배수 (1배 / 2배)
+};
+const SPEEDS = [1, 2];
+
+// 지금 게임이 흘러가야 하는지 (main.js의 게임 루프에서 사용)
+function isGameRunning() {
+  return uiState.started && !uiState.paused;
+}
+
+// 플레이어가 버튼/마우스로 조작할 수 있는지 (시작 후, 일시정지 아님, 증강 선택 중 아님, 게임 진행 중)
+function canInteract() {
+  return isGameRunning() && canAct();
 }
 
 // 매 프레임 화면 전체를 다시 그린다
@@ -710,11 +665,6 @@ function render() {
   drawMythicBanner();
   drawDraggedUnit();
   flushTooltip();
-  if (game.isGameOver) {
-    drawEndScreen("게임 오버", "#ff5a5a", game.gameOverReason);
-  } else if (game.isCleared) {
-    drawEndScreen("클리어!", "#ffd76a", BALANCE.wave.totalWaves + "웨이브를 모두 막아냈습니다 (생명력 " + game.life + ")");
-  }
   updateHud();
 }
 
@@ -733,7 +683,7 @@ canvas.addEventListener("mousedown", (e) => {
   if (e.button !== 0) return;
   e.preventDefault(); // 드래그할 때 글자가 선택되지 않게
   mouse = getMousePos(e);
-  if (!canAct() || !mouse) return;
+  if (!canInteract() || !mouse) return;
 
   const hit = getUnitUnderMouse();
   if (hit) {
@@ -774,16 +724,23 @@ window.addEventListener("mouseup", () => {
     let text = (result.doubled ? "이중 합성! " : "합성! ") + grade.name + " " + getUnitDisplayName(result.newUnit);
     if (result.refund) text += " · 재료 반환: " + describeGrant(result.refund);
     showMessage(text, grade.color, result.doubled || result.refund ? BALANCE.messages.boss : BALANCE.messages.normal);
+    Sound.play(result.newUnit.grade === "legendary" ? "summon_legendary" : "merge");
+  } else if (result.action === "move") {
+    Sound.play("click");
   } else if (result.action === "invalid") {
     showMessage(result.reason);
+    Sound.play("error");
   }
 });
 
-// Esc: 드래그 취소 + 선택 해제
+// Esc: 드래그 취소 + 선택 해제 / P: 일시정지
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  drag = null;
-  selectUnit(null);
+  if (e.key === "Escape") {
+    drag = null;
+    selectUnit(null);
+  } else if (e.key === "p" || e.key === "P") {
+    togglePause();
+  }
 });
 
 // ---------- 정보 표시 / 버튼 ----------
@@ -812,6 +769,21 @@ const elAugmentItems = document.getElementById("augmentItems");
 const btnReroll = document.getElementById("btnReroll");
 const elShieldStat = document.getElementById("shieldStat");
 const elShield = document.getElementById("shield");
+const elStartScreen = document.getElementById("startScreen");
+const elPauseScreen = document.getElementById("pauseScreen");
+const elEndScreen = document.getElementById("endScreen");
+const elEndIcon = document.getElementById("endIcon");
+const elEndTitle = document.getElementById("endTitle");
+const elEndReason = document.getElementById("endReason");
+const elEndStats = document.getElementById("endStats");
+const elEndAugments = document.getElementById("endAugments");
+const btnStart = document.getElementById("btnStart");
+const btnResume = document.getElementById("btnResume");
+const btnEndRestart = document.getElementById("btnEndRestart");
+const btnPause = document.getElementById("btnPause");
+const btnSpeed = document.getElementById("btnSpeed");
+const btnMute = document.getElementById("btnMute");
+const elVolume = document.getElementById("volume");
 
 document.getElementById("totalWaves").textContent = BALANCE.wave.totalWaves;
 document.getElementById("slotsTotal").textContent = BALANCE.map.slots.length;
@@ -909,20 +881,24 @@ function updateHud() {
     elShield.textContent = left > 0 ? "준비 (" + left + ")" : "사용됨";
     elShieldStat.classList.toggle("used", left === 0);
   }
-  btnDebugMythic.disabled = isGameEnded() || getEmptySlots().length === 0;
-  btnSummon.disabled = !canSummon();
+  const interact = isGameRunning();   // 시작 전이거나 일시정지면 버튼도 잠금
+  btnDebugMythic.disabled = !canInteract() || getEmptySlots().length === 0;
+  btnSummon.disabled = !interact || !canSummon();
   const summonText = "소환 (" + getSummonCost() + "골드)";
   if (btnSummon.textContent !== summonText) btnSummon.textContent = summonText;
   updateUpgradePanel();
-  btnSell.disabled = !canAct();
-  btnDebugAugment.disabled = !canAct();
+  btnSell.disabled = !canInteract();
+  btnDebugAugment.disabled = !canInteract();
   renderAugmentOverlay();
   renderAugmentList();
-  btnDebugBoss.disabled = isGameEnded() || game.wave >= BALANCE.wave.totalWaves;
+  btnDebugBoss.disabled = !canInteract() || game.wave >= BALANCE.wave.totalWaves;
+  btnDebugGold.disabled = !canInteract();
   flushGameEvents();
+  flushSounds();
+  renderScreens();
 
   // 웨이브 버튼: 진행 중이면 비활성, 아니면 다음 웨이브 번호와 받을 골드 표시
-  btnWave.disabled = !canStartNextWave();
+  btnWave.disabled = !interact || !canStartNextWave();
   if (game.waveActive) {
     btnWave.textContent = "웨이브 " + game.wave + " 진행 중...";
   } else if (canStartNextWave()) {
@@ -953,8 +929,12 @@ const upgradeCards = {};
 
     const button = document.createElement("button");
     button.addEventListener("click", () => {
+      if (!isGameRunning()) return;
       const newLevel = upgradeGrade(key);
-      if (newLevel > 0) showMessage(grade.name + " 강화 Lv." + newLevel + "!", grade.color);
+      if (newLevel > 0) {
+        showMessage(grade.name + " 강화 Lv." + newLevel + "!", grade.color);
+        Sound.play("upgrade");
+      }
     });
 
     card.appendChild(title);
@@ -971,28 +951,33 @@ function updateUpgradePanel() {
     const buttonText = isUpgradeMaxed(key) ? "최대 강화" : "강화 " + getUpgradeCost(key) + "골드";
     if (card.level.textContent !== levelText) card.level.textContent = levelText;
     if (card.button.textContent !== buttonText) card.button.textContent = buttonText;
-    card.button.disabled = !canUpgrade(key);
+    card.button.disabled = !isGameRunning() || !canUpgrade(key);
   }
 }
 
 btnSummon.addEventListener("click", () => {
+  if (!isGameRunning()) return;
   const result = summonUnit();
   if (!result) return;
   const grade = BALANCE.grades[result.unit.grade];
   const name = grade.name + " " + getUnitDisplayName(result.unit);
   if (result.slot) {
     showMessage(name + " 소환!", grade.color);
+    // 신화 소리는 game.js의 신화 등장 알림에서 나옴
+    if (result.unit.grade !== "mythic") Sound.play("summon_" + result.unit.grade);
   } else {
     showMessage(name + "을(를) 놓을 칸이 없어 소환이 취소되었습니다 (골드 그대로)");
+    Sound.play("error");
   }
 });
 
 btnSell.addEventListener("click", () => {
-  if (!selectedUnit) return;
+  if (!selectedUnit || !isGameRunning()) return;
   const grade = BALANCE.grades[selectedUnit.grade];
   const name = grade.name + " " + getUnitDisplayName(selectedUnit);
   const price = sellUnit(selectedUnit);
   if (price > 0) {
+    Sound.play("sell");
     if (game.lastSellCopy) {
       showMessage(name + " 판매 +" + price + "골드 · 연금술사: " + describeGrant(game.lastSellCopy), "#e070ff", BALANCE.messages.boss);
     } else {
@@ -1009,7 +994,12 @@ btnSimulate.addEventListener("click", () => {
   showMessage("콘솔(F12)에 결과를 출력했습니다", "#a8acc4");
 });
 
-btnWave.addEventListener("click", startNextWave);
+btnWave.addEventListener("click", () => {
+  if (!isGameRunning() || !canStartNextWave()) return;
+  startNextWave();
+  Sound.play("click");
+});
+
 btnDebugBoss.addEventListener("click", () => {
   if (debugSkipToNextBoss()) {
     showMessage("다음 웨이브가 보스 웨이브(" + (game.wave + 1) + ")입니다", "#a8acc4");
@@ -1097,11 +1087,108 @@ btnDebugGold.addEventListener("click", () => {
   showMessage("골드 +" + BALANCE.debug.goldAmount, "#ffd76a");
 });
 
-btnRestart.addEventListener("click", () => {
+// 처음 상태로 다시 시작 (시작 화면은 건너뛰고 바로 게임)
+function restartGame() {
   resetGame();
   drag = null;
   selectUnit(null);
   elMessage.textContent = "";
+  mythicBanner = null;
+  uiState.paused = false;
+  Sound.play("click");
+}
+
+btnRestart.addEventListener("click", restartGame);
+btnEndRestart.addEventListener("click", restartGame);
+
+// ---------- 시작 / 일시정지 / 속도 / 소리 ----------
+
+btnStart.addEventListener("click", () => {
+  Sound.unlock(); // 브라우저는 클릭한 뒤에만 소리를 허용
+  uiState.started = true;
+  Sound.play("augmentPick");
 });
 
+function togglePause() {
+  if (!uiState.started || isGameEnded()) return;
+  uiState.paused = !uiState.paused;
+  if (uiState.paused) drag = null;
+  Sound.play("click");
+}
+
+btnPause.addEventListener("click", togglePause);
+btnResume.addEventListener("click", togglePause);
+
+btnSpeed.addEventListener("click", () => {
+  const i = SPEEDS.indexOf(uiState.speed);
+  uiState.speed = SPEEDS[(i + 1) % SPEEDS.length];
+  btnSpeed.textContent = uiState.speed + "배";
+  Sound.play("click");
+});
+
+function updateSoundButtons() {
+  btnMute.textContent = Sound.isMuted() ? "🔇" : "🔊";
+  elVolume.value = Math.round(Sound.getVolume() * 100);
+}
+
+btnMute.addEventListener("click", () => {
+  Sound.unlock();
+  Sound.setMuted(!Sound.isMuted());
+  updateSoundButtons();
+  Sound.play("click");
+});
+
+elVolume.addEventListener("input", () => {
+  Sound.unlock();
+  Sound.setVolume(Number(elVolume.value) / 100);
+  if (Sound.isMuted() && Number(elVolume.value) > 0) Sound.setMuted(false);
+  updateSoundButtons();
+});
+
+// game.js가 쌓아 둔 효과음을 꺼내서 재생
+function flushSounds() {
+  while (game.sfx.length > 0) Sound.play(game.sfx.shift());
+}
+
+// 시작 / 일시정지 / 끝 화면 보이기 (끝 화면 내용은 끝났을 때 한 번만 만든다)
+let shownEndKey = "";
+function renderScreens() {
+  elStartScreen.hidden = uiState.started;
+  elPauseScreen.hidden = !(uiState.paused && uiState.started && !isGameEnded());
+  btnPause.textContent = uiState.paused ? "▶" : "⏸";
+  btnPause.disabled = !uiState.started || isGameEnded();
+
+  const endKey = game.isCleared ? "clear" : game.isGameOver ? "over" : "";
+  if (endKey === shownEndKey) return;
+  shownEndKey = endKey;
+  elEndScreen.hidden = !endKey;
+  if (!endKey) return;
+
+  const cleared = endKey === "clear";
+  elEndScreen.classList.toggle("cleared", cleared);
+  elEndScreen.classList.toggle("defeat", !cleared);
+  elEndIcon.textContent = cleared ? "👑" : "💀";
+  elEndTitle.textContent = cleared ? "클리어!" : "게임 오버";
+  elEndReason.textContent = cleared ? "고대 드래곤을 쓰러뜨리고 왕국을 지켜냈습니다" : game.gameOverReason;
+  elEndStats.innerHTML =
+    "<div><b>" + game.wave + "</b>도달 웨이브</div>" +
+    "<div><b>" + game.life + "</b>남은 생명력</div>" +
+    "<div><b>" + game.slots.reduce((n, s) => n + s.units.length, 0) + "</b>남은 유닛</div>";
+
+  elEndAugments.innerHTML = "";
+  if (game.augments.length === 0) {
+    elEndAugments.innerHTML = '<span class="muted">없음</span>';
+  }
+  for (const id of game.augments) {
+    const aug = getAugment(id);
+    const chip = document.createElement("div");
+    chip.className = "aug-chip";
+    chip.style.setProperty("--tier-color", BALANCE.augments.tiers[aug.tier].color);
+    chip.textContent = aug.name;
+    chip.title = aug.desc;
+    elEndAugments.appendChild(chip);
+  }
+}
+
+updateSoundButtons();
 renderInfoPanel();

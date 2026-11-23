@@ -9,7 +9,10 @@ function gameLoop(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.1);
   lastTime = now;
 
-  updateGame(dt);
+  // 시작 전/일시정지면 멈춤. 2배속이면 같은 프레임에 두 번 진행 (한 번에 큰 dt를 쓰지 않아 계산이 정확함)
+  if (isGameRunning()) {
+    for (let i = 0; i < uiState.speed; i++) updateGame(dt);
+  }
   render();
 
   requestAnimationFrame(gameLoop);

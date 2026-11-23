@@ -9,19 +9,57 @@
 <body>
   <div id="app">
     <!-- 상단 정보 표시 -->
-    <div id="hud">
+    <div id="hud" class="panel">
       <div class="stat">❤️ 생명력 <span id="life">20</span></div>
       <div class="stat">💰 골드 <span id="gold">60</span></div>
       <div class="stat">🌊 웨이브 <span id="wave">0</span> / <span id="totalWaves">40</span></div>
       <div class="stat">🏰 배치 <span id="slotsUsed">0</span> / <span id="slotsTotal">16</span></div>
       <div class="stat">👾 남은 몬스터 <span id="remaining">0</span></div>
       <div class="stat" id="shieldStat" hidden>🛡️ 보호막 <span id="shield">준비</span></div>
+
+      <!-- 오른쪽: 일시정지, 속도, 소리 -->
+      <div id="systemButtons">
+        <button id="btnPause" class="icon-btn" title="일시정지 (P)">⏸</button>
+        <button id="btnSpeed" class="icon-btn" title="게임 속도">1배</button>
+        <button id="btnMute" class="icon-btn" title="음소거">🔊</button>
+        <input id="volume" type="range" min="0" max="100" value="60" title="볼륨">
+      </div>
     </div>
 
     <!-- 게임 화면 + 옆에 고른 증강 목록 -->
     <div id="stage">
       <div id="canvasWrap">
         <canvas id="gameCanvas"></canvas>
+
+        <!-- 시작 화면 -->
+        <div id="startScreen" class="screen">
+          <div class="title-ornament">⚔</div>
+          <h1 class="game-title">판타지 랜덤 디펜스</h1>
+          <p class="game-subtitle">40웨이브를 버티고 고대 드래곤을 쓰러뜨려라</p>
+          <button id="btnStart" class="big-btn">게임 시작</button>
+          <ul class="how-to">
+            <li>💰 골드로 <b>소환</b>하면 랜덤 유닛이 길 옆 칸에 놓입니다</li>
+            <li>🔁 같은 등급 2명이 있는 칸에 같은 등급 1명을 끌어다 놓으면 <b>합성</b></li>
+            <li>👑 10웨이브마다 보스! 잡으면 <b>증강</b>을 고릅니다</li>
+          </ul>
+        </div>
+
+        <!-- 일시정지 표시 -->
+        <div id="pauseScreen" class="screen" hidden>
+          <h2 class="screen-title">일시정지</h2>
+          <button id="btnResume" class="big-btn">계속하기</button>
+        </div>
+
+        <!-- 게임 오버 / 클리어 화면 -->
+        <div id="endScreen" class="screen" hidden>
+          <div id="endIcon" class="title-ornament"></div>
+          <h2 id="endTitle" class="screen-title"></h2>
+          <p id="endReason" class="game-subtitle"></p>
+          <div id="endStats"></div>
+          <div class="end-augments-title">고른 증강</div>
+          <div id="endAugments"></div>
+          <button id="btnEndRestart" class="big-btn">다시 시작</button>
+        </div>
 
         <!-- 증강 선택 화면 (보스 처치 후, 게임이 멈춤) -->
         <div id="augmentOverlay" hidden>
@@ -31,7 +69,7 @@
         </div>
       </div>
 
-      <div id="augmentList">
+      <div id="augmentList" class="panel">
         <div class="aug-list-title">증강</div>
         <div id="augmentItems"><span class="muted">아직 없음</span></div>
       </div>
@@ -56,16 +94,18 @@
     </div>
 
     <!-- 유닛 정보창 (클릭한 유닛) -->
-    <div id="infoPanel">
+    <div id="infoPanel" class="panel">
       <div id="infoContent"></div>
       <button id="btnSell" hidden>판매</button>
       <button id="btnCloseInfo" class="debug" hidden>닫기</button>
     </div>
   </div>
 
-  <!-- 순서대로 불러온다: balance → game → ui → main -->
+  <!-- 순서대로 불러온다: balance → game → sprites → sound → ui → main -->
   <script src="js/balance.js"></script>
   <script src="js/game.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/sound.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/main.js"></script>
 </body>

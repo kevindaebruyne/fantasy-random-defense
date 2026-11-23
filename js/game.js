@@ -10,6 +10,7 @@
 // 8단계: 등급별 강화 (레벨당 그 등급 공격력 +10%)
 // 9단계: 신화 5종 능력 (브레스/화상, 시간 정지, 처치 보너스, 전체 버프/보호막, 즉사)
 // 10단계: 증강 시스템 (보스 처치 후 3장 중 선택, 새로고침, 프리즘 보정, 증강 30개)
+// 11단계: 효과음 요청 (pushSfx) - 소리는 sound.js, 그림은 sprites.js
 // =============================================
 
 // 한 칸에 2명이 있을 때 두 유닛이 칸 중앙에서 좌우로 떨어진 거리 (칸)
@@ -37,6 +38,7 @@ const game = {
   augmentChoice: null, // 증강 선택 중이면 { tier, cards: [id], rerollsLeft } (이때 게임은 멈춤)
   prismOffered: false, // 프리즘 증강이 한 번이라도 나왔는지 (프리즘 보정용)
   lastSellCopy: null,  // 마지막 판매에서 연금술사로 받은 결과
+  sfx: [],           // 재생할 효과음 이름 목록 (ui.js가 꺼내서 sound.js로 재생)
   events: [],        // 화면에 띄울 알림 [{ text, color, duration }] (ui.js가 꺼내 감)
   isGameOver: false,
   gameOverReason: "",
@@ -67,6 +69,7 @@ function resetGame() {
   game.prismOffered = false;
   game.lastSellCopy = null;
   game.events = [];
+  game.sfx = [];
   game.isGameOver = false;
   game.gameOverReason = "";
   game.isCleared = false;
@@ -83,11 +86,17 @@ function canAct() {
 }
 
 // 화면 알림 추가 (ui.js가 매 프레임 꺼내서 표시)
+// 효과음 요청 (게임 로직은 소리를 직접 내지 않고 이름만 쌓는다)
+function pushSfx(name) {
+  game.sfx.push(name);
+}
+
 function pushEvent(text, color = "#f0e6d2", duration = BALANCE.messages.normal) {
   game.events.push({ text, color, duration });
 }
 
 function setGameOver(reason) {
+  if (!game.isGameOver) pushSfx("gameOver");
   game.life = Math.max(0, game.life);
   game.isGameOver = true;
   game.gameOverReason = reason;
@@ -179,6 +188,7 @@ function checkWaveEnd() {
     // 마지막 웨이브에 보스가 있으면 보스를 잡아야 클리어
     if (!getBossKey(game.wave) || game.finalBossKilled) {
       game.isCleared = true;
+      pushSfx("clear");
     } else {
       setGameOver(BALANCE.bosses[getBossKey(game.wave)].name + "을(를) 처치하지 못했습니다");
     }
@@ -334,12 +344,14 @@ function monsterEscaped(m) {
 
   if (isShieldReady()) {
     game.shieldsUsed += 1;
+    pushSfx("shield");
     addEffect({ type: "text", text: "🛡️ 보호막!", x: m.x - 0.5, y: m.y - 0.6, color: "#fff3a0", time: BALANCE.effects.text * 2 });
     pushEvent("성녀의 보호막이 생명력 -" + lifeDamage + "을(를) 막았습니다", "#fff3a0", BALANCE.messages.boss);
     return;
   }
 
   game.life -= lifeDamage;
+  pushSfx("hurt");
   if (isBoss(m)) {
     pushEvent(data.name + "이(가) 출구에 도달했습니다! 생명력 -" + lifeDamage, "#ff5a5a", BALANCE.messages.boss);
   }
@@ -355,6 +367,7 @@ function setupBoss(m, data) {
   m.skillTimer = a.freezeInterval || a.curseInterval || a.breathInterval || 0; // 주기 능력 타이머
   game.boss = m;
   game.bossTimer = BALANCE.boss.timeLimit;
+  pushSfx("boss");
   pushEvent("보스 등장: " + data.name + "!", data.color, BALANCE.messages.boss);
 }
 
@@ -372,6 +385,7 @@ function checkBossHpTriggers(m) {
 
 // 몬스터가 죽었을 때: 레온하르트 처치 보너스, 보스 처치 처리, 리치 영혼 흡수
 function onMonsterKilled(m, source = null) {
+  pushSfx(isBoss(m) ? "bossDefeat" : "kill");
   // 레온하르트: 처치할 때마다 공격력 증가 (최대치까지)
   if (source && source.grade === "mythic" && source.type === "leonhart") {
     const a = getAbility(source);
@@ -527,6 +541,7 @@ function drawAugmentCards(tier, exclude = []) {
 function openAugmentChoice() {
   const tier = rollAugmentTier();
   if (tier === "prism") game.prismOffered = true;
+  pushSfx("augmentOpen");
   game.augmentChoice = {
     tier,
     cards: drawAugmentCards(tier),
@@ -540,6 +555,7 @@ function rerollAugments() {
   if (!choice || choice.rerollsLeft <= 0) return false;
   choice.cards = drawAugmentCards(choice.tier, choice.cards);
   choice.rerollsLeft -= 1;
+  pushSfx("reroll");
   return true;
 }
 
@@ -548,6 +564,7 @@ function chooseAugment(id) {
   const choice = game.augmentChoice;
   if (!choice || !choice.cards.includes(id)) return false;
   game.augments.push(id);
+  pushSfx("augmentPick");
   game.augmentChoice = null;
   applyInstantAugment(getAugment(id));
   return true;
@@ -617,6 +634,7 @@ function debugSummonMythic() {
 
 // 신화 등장 알림 (ui.js가 화면 번쩍임 + 큰 문구로 표시)
 function announceMythic(unit) {
+  pushSfx("summon_mythic");
   game.events.push({
     text: "신화 등장! " + getUnitData(unit).name,
     color: BALANCE.grades.mythic.color,
@@ -683,6 +701,7 @@ function castTimeStop(unit) {
     m.timeStopTime = Math.max(m.timeStopTime, duration);
   }
   addEffect({ type: "timeStop", time: a.stopDuration });
+  pushSfx("timeStop");
   pushEvent("시간 정지!", BALANCE.mythicUnits.chronoa.color);
 }
 
@@ -693,6 +712,7 @@ function tryExecute(p) {
   if (m.hp / m.maxHp > p.ability.executeBelow) return;
   addEffect({ type: "execute", x: m.x, y: m.y, time: BALANCE.effects.execute });
   addEffect({ type: "text", text: "즉사!", x: m.x, y: m.y - 0.5, color: "#c070ff", time: BALANCE.effects.text });
+  pushSfx("execute");
   killMonster(m, p.unit);
 }
 
@@ -1299,6 +1319,8 @@ function updateUnits(dt) {
     } else {
       for (const target of targets) fireProjectile(unit, x, y, target, stats);
     }
+    // 공격 소리 (신화는 아스칼만 따로, 나머지 신화는 공통 소리)
+    pushSfx(unit.grade !== "mythic" ? "attack_" + unit.type : unit.type === "askal" ? "attack_mythic_askal" : "attack_mythic");
     unit.cooldown += 1 / stats.attackSpeed;
   }
 }

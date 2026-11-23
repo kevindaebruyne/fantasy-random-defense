@@ -1,3 +1,22 @@
+/* =============================================
+   style.css - 판타지 분위기 화면 디자인
+   어두운 나무 패널 + 금색 테두리 + 양피지 색 글자
+   ============================================= */
+
+:root {
+  --wood-dark: #24170e;
+  --wood: #3a2616;
+  --wood-light: #5a3c22;
+  --gold: #d8b25a;
+  --gold-light: #f2d98c;
+  --gold-dark: #8a6a2a;
+  --parchment: #f2e6c8;
+  --ink: #2a1a0c;
+  --muted: #b8a888;
+  --font-title: "Georgia", "Batang", "바탕", "Times New Roman", serif;
+  --font-body: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -8,9 +27,13 @@ body {
   display: flex;
   justify-content: center;
   align-items: center;
-  background: #1b1d2a;
-  color: #f0e6d2;
-  font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  padding: 12px;
+  color: var(--parchment);
+  font-family: var(--font-body);
+  background:
+    radial-gradient(ellipse at center, rgba(70, 45, 25, 0.35), rgba(0, 0, 0, 0.85) 75%),
+    repeating-linear-gradient(45deg, #1a120c 0 6px, #1d140d 6px 12px);
+  background-color: #140e09;
 }
 
 #app {
@@ -19,34 +42,120 @@ body {
   gap: 10px;
 }
 
+/* ---------- 공통 패널: 나무판 + 금테 ---------- */
+.panel,
+#infoPanel,
+#hud {
+  background: linear-gradient(180deg, var(--wood-light), var(--wood) 30%, var(--wood-dark));
+  border: 2px solid var(--gold-dark);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 0 1px rgba(242, 217, 140, 0.25),
+    inset 0 2px 6px rgba(255, 220, 160, 0.12),
+    0 4px 12px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- 상단 정보 ---------- */
 #hud {
   display: flex;
-  gap: 24px;
-  padding: 10px 16px;
-  background: #2a2d40;
-  border-radius: 8px;
-  font-size: 18px;
+  align-items: center;
+  gap: 20px;
+  padding: 8px 14px;
+  font-size: 17px;
 }
 
-#hud span {
+#hud .stat span {
   font-weight: bold;
-  color: #ffd76a;
+  color: var(--gold-light);
+  text-shadow: 0 0 6px rgba(242, 217, 140, 0.4);
 }
 
+#systemButtons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.icon-btn {
+  min-width: 40px;
+  padding: 5px 8px;
+  font-size: 15px;
+}
+
+#volume {
+  width: 80px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+/* ---------- 게임 화면 ---------- */
 #gameCanvas {
   display: block;
-  border: 3px solid #4a4f6a;
-  border-radius: 6px;
+  border: 4px solid var(--gold-dark);
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px #1a110a, 0 6px 18px rgba(0, 0, 0, 0.7);
+  user-select: none;
 }
 
-#controls {
+#stage {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 10px;
 }
 
-/* 소환 + 강화 줄 */
+#canvasWrap {
+  position: relative;
+}
+
+/* ---------- 버튼: 금빛 돌 버튼 ---------- */
+button {
+  padding: 9px 18px;
+  font-size: 16px;
+  font-family: var(--font-body);
+  font-weight: bold;
+  color: var(--ink);
+  background: linear-gradient(180deg, #f6df98, var(--gold) 55%, #a8843a);
+  border: 2px solid #5a4018;
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 3px 0 #3a2810, 0 4px 8px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition: transform 0.08s, filter 0.12s;
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 1px 0 #3a2810;
+}
+
+button:disabled {
+  color: #8a8070;
+  background: linear-gradient(180deg, #6a6258, #4a443c);
+  border-color: #3a342c;
+  box-shadow: 0 2px 0 #241e18;
+  cursor: not-allowed;
+}
+
+/* 확인용 버튼은 눈에 덜 띄게 */
+button.debug {
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: normal;
+  color: var(--muted);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px dashed #6a5a40;
+  box-shadow: none;
+}
+
+button.debug:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.45);
+  filter: none;
+}
+
+/* ---------- 소환 + 강화 ---------- */
 #shop {
   display: flex;
   align-items: stretch;
@@ -54,10 +163,14 @@ body {
 }
 
 #btnSummon {
-  min-width: 140px;
-  font-size: 17px;
-  font-weight: bold;
-  background: #7ad46a;
+  min-width: 150px;
+  font-size: 18px;
+  font-family: var(--font-title);
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+  background: linear-gradient(180deg, #8ad0ff, #3a7ad8 55%, #24488a);
+  border-color: #142a5a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 3px 0 #0e1a3a, 0 0 14px rgba(90, 160, 255, 0.45);
 }
 
 #upgradePanel {
@@ -74,86 +187,112 @@ body {
   align-items: center;
   gap: 4px;
   padding: 6px 8px;
-  background: #2a2d40;
+  background: linear-gradient(180deg, var(--wood-light), var(--wood-dark));
   border: 2px solid var(--grade-color);
   border-radius: 8px;
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.5), 0 0 6px color-mix(in srgb, var(--grade-color) 35%, transparent);
 }
 
 .upgrade-card .upgrade-title {
   font-size: 14px;
   font-weight: bold;
   color: var(--grade-color);
+  text-shadow: 0 1px 2px #000;
 }
 
 .upgrade-card .upgrade-level {
-  color: #f0e6d2;
+  color: var(--parchment);
 }
 
 .upgrade-card button {
   width: 100%;
-  padding: 5px 6px;
+  padding: 4px 6px;
   font-size: 13px;
-  background: var(--grade-color);
-}
-
-.upgrade-card button:hover:not(:disabled) {
-  filter: brightness(1.2);
+  color: #111;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--grade-color) 60%, #fff), var(--grade-color));
 }
 
 .upgrade-card button:disabled {
-  background: #555;
-  color: #999;
+  color: #8a8070;
+  background: linear-gradient(180deg, #6a6258, #4a443c);
 }
 
-#infoContent .upgraded {
-  font-size: 13px;
-  color: #8cc8ff;
-}
-
-#btnSummon:hover:not(:disabled) {
-  background: #9be38d;
-}
-
-/* 확인용 버튼은 눈에 덜 띄게 */
-button.debug {
-  padding: 6px 10px;
-  font-size: 13px;
-  color: #a8acc4;
-  background: transparent;
-  border: 1px solid #4a4f6a;
-}
-
-button.debug:hover {
-  background: #2a2d40;
-}
-
-#gameCanvas {
-  user-select: none;
-}
-
-/* ---------- 게임 화면 + 증강 목록 ---------- */
-#stage {
+/* ---------- 아래 버튼 줄 ---------- */
+#controls {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
 }
 
-#canvasWrap {
-  position: relative;
+#btnWave {
+  font-family: var(--font-title);
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+  background: linear-gradient(180deg, #e0745a, #b03a24 55%, #6a1a10);
+  border-color: #3a0a04;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 3px 0 #2a0804, 0 4px 8px rgba(0, 0, 0, 0.5);
 }
 
+#message {
+  margin-left: 6px;
+  font-size: 16px;
+  font-weight: bold;
+  text-shadow: 0 1px 3px #000;
+}
+
+/* ---------- 유닛 정보창 ---------- */
+#infoPanel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+}
+
+#infoContent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 18px;
+  flex: 1;
+  font-size: 15px;
+}
+
+#infoContent b { color: var(--gold-light); }
+#infoContent .info-name { font-size: 18px; font-weight: bold; font-family: var(--font-title); text-shadow: 0 1px 2px #000; }
+#infoContent .upgraded { font-size: 13px; color: #8cc8ff; }
+#infoContent .augmented { font-size: 13px; color: #e070ff; }
+#infoContent .buffed { font-weight: bold; color: #8cff8c; }
+#infoContent .killbonus { font-weight: bold; color: #e8e8ff; }
+#infoContent .blessed { font-weight: bold; color: #fff3a0; }
+#infoContent .disabled { font-weight: bold; color: #ff8a8a; }
+#infoContent .ability { flex-basis: 100%; font-size: 14px; color: #d8ccb0; }
+#infoContent .muted { font-size: 14px; color: var(--muted); }
+
+#btnSell {
+  background: linear-gradient(180deg, #ffc890, #e07a3a 55%, #8a4a1a);
+}
+
+#shieldStat span { color: #fff3a0; }
+#shieldStat.used span { color: #777; }
+
+/* ---------- 증강 목록 (화면 옆) ---------- */
 #augmentList {
   width: 130px;
   padding: 8px;
-  background: #2a2d40;
-  border-radius: 8px;
   font-size: 12px;
 }
 
 #augmentList .aug-list-title {
   margin-bottom: 6px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: bold;
-  color: #a8acc4;
+  font-family: var(--font-title);
+  color: var(--gold-light);
+  text-align: center;
+  border-bottom: 1px solid var(--gold-dark);
+  padding-bottom: 4px;
 }
 
 #augmentItems {
@@ -163,7 +302,8 @@ button.debug:hover {
 }
 
 #augmentItems .muted {
-  color: #6a6e88;
+  color: var(--muted);
+  text-align: center;
 }
 
 /* 고른 증강 한 줄 (마우스를 올리면 title로 효과 설명) */
@@ -171,23 +311,122 @@ button.debug:hover {
   padding: 4px 6px;
   border-left: 4px solid var(--tier-color);
   border-radius: 4px;
-  background: #1f2232;
+  background: rgba(0, 0, 0, 0.35);
   color: var(--tier-color);
   font-weight: bold;
   cursor: help;
 }
 
+/* ---------- 화면 위 오버레이 공통 (시작/일시정지/끝) ---------- */
+.screen {
+  position: absolute;
+  inset: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 6px;
+  background: radial-gradient(ellipse at center, rgba(40, 24, 12, 0.88), rgba(8, 5, 3, 0.95));
+  text-align: center;
+}
+
+.screen[hidden] {
+  display: none;
+}
+
+.title-ornament {
+  font-size: 40px;
+  color: var(--gold);
+  text-shadow: 0 0 14px rgba(216, 178, 90, 0.8);
+}
+
+.game-title,
+.screen-title {
+  margin: 0;
+  font-family: var(--font-title);
+  color: var(--gold-light);
+  letter-spacing: 3px;
+  text-shadow: 0 2px 0 #3a2810, 0 0 20px rgba(242, 217, 140, 0.55);
+}
+
+.game-title { font-size: 50px; }
+.screen-title { font-size: 42px; }
+
+.game-subtitle {
+  margin: 0;
+  font-size: 17px;
+  color: var(--parchment);
+  opacity: 0.9;
+}
+
+.big-btn {
+  margin-top: 8px;
+  padding: 12px 44px;
+  font-size: 22px;
+  font-family: var(--font-title);
+}
+
+.how-to {
+  margin: 8px 0 0;
+  padding: 10px 18px;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.8;
+  text-align: left;
+  color: #e0d4b4;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--gold-dark);
+  border-radius: 8px;
+}
+
+.how-to b { color: var(--gold-light); }
+
+/* 끝 화면 */
+#endScreen.cleared .screen-title { color: #ffe680; }
+#endScreen.defeat .screen-title { color: #ff8a7a; text-shadow: 0 2px 0 #3a0a04, 0 0 20px rgba(255, 80, 60, 0.5); }
+
+#endStats {
+  display: flex;
+  gap: 26px;
+  margin-top: 4px;
+  font-size: 17px;
+}
+
+#endStats b {
+  display: block;
+  font-size: 30px;
+  font-family: var(--font-title);
+  color: var(--gold-light);
+}
+
+.end-augments-title {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+#endAugments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 600px;
+  min-height: 26px;
+}
+
 /* ---------- 증강 선택 화면 ---------- */
 #augmentOverlay {
   position: absolute;
-  inset: 3px;
+  inset: 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 18px;
-  background: rgba(8, 9, 16, 0.82);
-  border-radius: 4px;
+  background: radial-gradient(ellipse at center, rgba(30, 18, 40, 0.88), rgba(5, 3, 8, 0.95));
+  border-radius: 6px;
 }
 
 #augmentOverlay[hidden] {
@@ -195,8 +434,11 @@ button.debug:hover {
 }
 
 #augmentTitle {
-  font-size: 26px;
+  font-size: 30px;
   font-weight: bold;
+  font-family: var(--font-title);
+  letter-spacing: 2px;
+  text-shadow: 0 0 16px currentColor;
 }
 
 #augmentCards {
@@ -204,58 +446,64 @@ button.debug:hover {
   gap: 16px;
 }
 
+/* 카드: 양피지 두루마리 느낌 */
 .aug-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
   width: 210px;
-  min-height: 170px;
-  padding: 16px;
+  min-height: 180px;
+  padding: 18px 16px;
   border: 3px solid var(--tier-color);
   border-radius: 12px;
-  background: #1f2232;
+  background: #1f1a14;
   cursor: pointer;
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.6), 0 6px 14px rgba(0, 0, 0, 0.6);
   transition: transform 0.12s, box-shadow 0.12s;
 }
 
 .aug-card:hover {
-  transform: translateY(-6px);
-  box-shadow: 0 0 18px var(--tier-color);
+  transform: translateY(-8px) scale(1.03);
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.4), 0 0 22px var(--tier-color);
 }
 
 .aug-card .aug-tier {
   font-size: 12px;
   font-weight: bold;
+  letter-spacing: 2px;
   color: var(--tier-color);
 }
 
 .aug-card .aug-name {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: bold;
+  font-family: var(--font-title);
   color: #fff;
+  text-shadow: 0 1px 3px #000;
 }
 
 .aug-card .aug-desc {
   font-size: 14px;
-  line-height: 1.5;
-  color: #d8dcf0;
+  line-height: 1.55;
+  color: #e8dcc0;
 }
 
 /* 실버: 은색 */
 .aug-card.tier-silver {
-  background: linear-gradient(160deg, #3a3f50, #1f2232 60%);
+  background: linear-gradient(160deg, #565c6c, #2a2a32 55%, #1a1a20);
 }
 
 /* 골드: 금색 */
 .aug-card.tier-gold {
-  background: linear-gradient(160deg, #5a4a1a, #1f2232 60%);
+  background: linear-gradient(160deg, #7a5e1a, #3a2a12 55%, #1f160a);
 }
 
 /* 프리즘: 무지개 테두리가 흐름 */
 .aug-card.tier-prism {
   border-color: transparent;
   background:
-    linear-gradient(#24203a, #1f2232) padding-box,
+    linear-gradient(160deg, #3a2a5a, #1f1830 60%) padding-box,
     linear-gradient(90deg, #ff5a5a, #ffc83a, #7ad46a, #3d8bff, #b04dff, #ff5a5a) border-box;
   background-size: 100% 100%, 300% 100%;
   animation: prism-flow 3s linear infinite;
@@ -274,113 +522,7 @@ button.debug:hover {
 }
 
 #btnReroll {
-  background: #8a93b8;
-}
-
-#infoContent .augmented {
-  font-size: 13px;
-  color: #e070ff;
-}
-
-/* 유닛 정보창: 높이를 고정해 선택/해제할 때 화면이 들썩이지 않게 */
-#infoPanel {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 8px 16px;
-  background: #2a2d40;
-  border-radius: 8px;
-}
-
-#infoContent {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 18px;
-  flex: 1;
-  font-size: 15px;
-}
-
-#infoContent b {
-  color: #ffd76a;
-}
-
-#infoContent .info-name {
-  font-size: 18px;
-  font-weight: bold;
-}
-
-#infoContent .buffed {
-  font-weight: bold;
-  color: #8cff8c;
-}
-
-#shieldStat span {
-  color: #fff3a0;
-}
-
-#shieldStat.used span {
-  color: #777;
-}
-
-#infoContent .killbonus {
-  font-weight: bold;
-  color: #e8e8ff;
-}
-
-#infoContent .blessed {
-  font-weight: bold;
-  color: #fff3a0;
-}
-
-#infoContent .disabled {
-  font-weight: bold;
-  color: #ff8a8a;
-}
-
-#infoContent .ability {
-  flex-basis: 100%;
-  font-size: 14px;
-  color: #c8cce0;
-}
-
-#infoContent .muted {
-  font-size: 14px;
-  color: #a8acc4;
-}
-
-#btnSell {
-  background: #ff9a5a;
-}
-
-#btnSell:hover:not(:disabled) {
-  background: #ffb380;
-}
-
-#message {
-  margin-left: 6px;
-  font-size: 16px;
-  font-weight: bold;
-}
-
-button {
-  padding: 10px 18px;
-  font-size: 16px;
-  font-family: inherit;
-  color: #1b1d2a;
-  background: #ffd76a;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-button:hover {
-  background: #ffe59a;
-}
-
-button:disabled {
-  background: #666;
-  color: #aaa;
-  cursor: not-allowed;
+  color: #fff;
+  background: linear-gradient(180deg, #a8a0c8, #6a6290 55%, #3a3458);
+  border-color: #1a1630;
 }
