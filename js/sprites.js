@@ -67,7 +67,7 @@ const Sprites = (() => {
     return rgbToHex([v, v, v * 1.05 > 255 ? 255 : v * 1.05]);
   }
 
-  // 상태별 팔레트: flash 하얗게(맞음), slow 파랗게(둔화), stop 회색(시간 정지), rage 붉게(분노)
+  // 상태별 팔레트: flash 하얗게(맞음), slow 파랗게(둔화), stop 회색(시간 정지), rage 붉게(분노), shock 노랗게(감전)
   function tintPalette(palette, state) {
     if (!state) return palette;
     const out = {};
@@ -77,6 +77,7 @@ const Sprites = (() => {
       else if (state === "slow") out[key] = mix(col, "#6fc8ff", 0.5);
       else if (state === "stop") out[key] = gray(col);
       else if (state === "rage") out[key] = mix(col, "#ff2a2a", 0.4);
+      else if (state === "shock") out[key] = mix(col, "#fff36a", 0.6);
       else out[key] = col;
     }
     return out;

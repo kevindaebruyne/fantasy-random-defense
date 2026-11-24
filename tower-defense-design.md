@@ -277,13 +277,17 @@ HTML, CSS, JS 파일로 라이브러리 없이 만든다. 게임 화면은 Canva
 ```
 tower-defense/
 ├── index.html      화면 뼈대 (Canvas, 버튼, 골드/생명력 표시)
-├── style.css       화면 디자인
+├── style.css       화면 디자인 (밝은 픽셀 스타일)
+├── assets/
+│   └── fonts/      갈무리11 픽셀 폰트 (Galmuri11.woff2) + 라이선스 (OFL.txt)
+├── docs/
+│   └── style-reference.html  그림체 참고 파일 (게임에서는 불러오지 않음)
 ├── js/
 │   ├── balance.js  모든 숫자와 데이터 (유닛, 몬스터, 보스, 증강, 확률)
 │   ├── game.js     게임 로직 (웨이브, 이동, 공격, 소환, 합성)
-│   ├── sprites.js  그림 (배경, 유닛, 몬스터를 Canvas 도형으로)
+│   ├── sprites.js  픽셀 그림 (배경, 유닛, 몬스터, 보스, 증강 문양)
 │   ├── sound.js    효과음 (Web Audio API로 코드에서 생성)
-│   ├── ui.js       버튼, 정보 표시, 증강 선택 화면
+│   ├── ui.js       버튼, 정보 표시, 증강 선택 화면, 공격 이펙트
 │   └── main.js     게임 시작과 반복 실행(게임 루프)
 └── tools/
     └── simulate.js 밸런스 자동 시뮬레이션 (node로 실행)
@@ -294,7 +298,11 @@ tower-defense/
 - 모든 숫자(확률, 능력치, 골드, 체력 등)는 `balance.js` 한 파일에 모아 둔다. 밸런스 조정은 이 파일만 수정한다.
 - 유닛, 몬스터, 증강은 데이터(목록) 형태로 정의하고, 코드는 그 데이터를 읽어 동작하게 한다.
 - JS 파일은 `<script>` 태그로 순서대로 불러온다 (balance → game → sprites → sound → ui → main). `import/export`(모듈)는 쓰지 않아서 `index.html`을 더블클릭만 해도 실행되게 한다.
-- 그래픽은 처음에 도형(사각형, 원)과 글자로 대체하고, 기능이 완성된 뒤 이미지를 넣는다.
+- 그래픽은 **픽셀아트**다. `docs/style-reference.html`의 그림체(밝은 풀밭, 진한 갈색 두꺼운 테두리, 계단 모서리)를 따른다.
+  - 유닛, 몬스터, 보스, 증강 문양 30종은 `sprites.js`에 문자열 격자(글자 하나 = 픽셀 하나)로 적고, 처음 한 번 작은 Canvas에 그려 둔 뒤 매 프레임 확대 복사만 한다 (`imageSmoothingEnabled = false`).
+  - `assets/유닛이름.png` (예: `assets/archer.png`, `assets/dragon.png`)가 있으면 코드 그림 대신 그 이미지를 쓴다.
+  - 글자는 갈무리11 픽셀 폰트(OFL 무료)를 `assets/fonts`에서 불러온다. 인터넷 연결이 필요 없다.
+  - 공격 모션, 파편, 피해 숫자 같은 이펙트는 보이기만 하고 게임 판정(피해, 범위, 시간)에는 영향이 없다. `game.js`가 `emitVfx`로 공격/명중/처치 순간을 알려 주면 `ui.js`가 그린다. 파편 수에 상한이 있어 많아도 느려지지 않는다.
 - 개발자 모드: `balance.js`의 `DEBUG`를 `true`로 바꾸면 화면 오른쪽 아래에 개발자 패널이 나온다 (유닛 무료 소환, 보스 바로 등장(원래 보스 웨이브 체력), 웨이브 이동, 골드 +1000, 무적, 증강 선택 열기, 소환 확률 테스트). 평소에는 `false`로 둔다.
 
 **개발 순서**

@@ -16,6 +16,13 @@
 // 한 칸에 2명이 있을 때 두 유닛이 칸 중앙에서 좌우로 떨어진 거리 (칸)
 const SLOT_PAIR_OFFSET = 0.22;
 
+// 보이는 효과 알림: ui.js가 vfxHandler를 정해 두면 공격/명중/처치 순간을 알려 준다
+// (그림만 그리는 용도라 게임 판정에는 영향이 없다. 시뮬레이션에서는 아무것도 안 함)
+let vfxHandler = null;
+function emitVfx(type, data) {
+  if (vfxHandler) vfxHandler(type, data);
+}
+
 // 게임 상태 전체를 담는 객체
 const game = {
   life: 0,
@@ -273,7 +280,7 @@ function updateMonsterStatus(m, dt) {
   if (m.burnTime > 0) {
     const burn = Math.min(dt, m.burnTime);
     m.burnTime -= dt;
-    dealDamage(m, m.burnDps * burn, m.burnSource);
+    dealDamage(m, m.burnDps * burn, m.burnSource, true);
   }
 }
 
@@ -312,10 +319,13 @@ function getDamageTakenMul(m) {
 
 // 피해 주기: 체력이 0 이하면 처치
 // source: 피해를 준 유닛 (레온하르트 처치 보너스용, 없으면 null)
-function dealDamage(m, amount, source = null) {
+// tick: 화상/불길처럼 매 프레임 조금씩 들어가는 피해 (화면 숫자 표시용)
+function dealDamage(m, amount, source = null, tick = false) {
   if (m.gone) return;
   if (isBoss(m)) amount *= 1 + sumAug("bossDamage"); // 보스 사냥꾼 증강
-  m.hp -= amount * getDamageTakenMul(m);
+  const dealt = amount * getDamageTakenMul(m);
+  m.hp -= dealt;
+  emitVfx("hit", { m, amount: dealt, tick });
   if (m.hp <= 0) {
     killMonster(m, source);
   } else if (isBoss(m)) {
@@ -328,6 +338,7 @@ function killMonster(m, source = null) {
   if (m.gone) return;
   m.hp = 0;
   m.gone = true;
+  emitVfx("kill", { m });
   onMonsterKilled(m, source);
 }
 
@@ -387,6 +398,7 @@ function checkBossHpTriggers(m) {
   while (m.summonsDone < a.summonAt.length && m.hp / m.maxHp <= a.summonAt[m.summonsDone]) {
     for (let i = 0; i < a.summonCount; i++) spawnMonster(a.summonType, m);
     m.summonsDone += 1;
+    emitVfx("bossSummon", { m });
     addEffect({ type: "text", text: "졸개 소환!", x: m.x, y: m.y - 0.7, color: "#9be36a", time: BALANCE.effects.text });
     pushEvent(getMonsterData(m).name + "이(가) 졸개 " + a.summonCount + "마리를 불렀습니다!", "#9be36a");
   }
@@ -422,6 +434,7 @@ function onMonsterKilled(m, source = null) {
 
   boss.hp = Math.min(boss.maxHp, boss.hp + boss.maxHp * a.absorbHeal);
   boss.armor = Math.min(a.maxArmor, boss.armor + a.absorbArmor);
+  emitVfx("soul", { x: m.x, y: m.y, boss });
   addEffect({ type: "text", text: "영혼 흡수", x: boss.x, y: boss.y - 0.7, color: "#c89bff", time: BALANCE.effects.text });
 }
 
@@ -459,6 +472,7 @@ function updateBoss(dt) {
     if (near.length === 0) return;
     const target = pickRandom(near);
     disableUnit(target.unit, a.freezeDuration, "freeze");
+    emitVfx("bossFreeze", { boss, x: target.x, y: target.y });
     addEffect({ type: "text", text: "얼림!", x: target.x, y: target.y - 0.5, color: "#8fd8ff", time: BALANCE.effects.text });
     boss.skillTimer = a.freezeInterval;
   }
@@ -469,6 +483,7 @@ function updateBoss(dt) {
     if (all.length === 0) return;
     const target = pickRandom(all);
     disableUnit(target.unit, a.curseDuration, "curse");
+    emitVfx("bossCurse", { boss, x: target.x, y: target.y });
     addEffect({ type: "text", text: "저주!", x: target.x, y: target.y - 0.5, color: "#c89bff", time: BALANCE.effects.text });
     boss.skillTimer = a.curseInterval;
   }
@@ -483,6 +498,7 @@ function updateBoss(dt) {
       for (const unit of slot.units) disableUnit(unit, a.breathDuration, "burn");
     }
     addEffect({ type: "rowFire", row, time: BALANCE.effects.rowFire });
+    emitVfx("dragonBreath", { boss, row });
     pushEvent(data.name + "의 화염 숨결!", "#ff8a3a");
     boss.skillTimer = a.breathInterval;
   }
@@ -720,6 +736,7 @@ function castTimeStop(unit) {
     m.timeStopTime = Math.max(m.timeStopTime, duration);
   }
   addEffect({ type: "timeStop", time: a.stopDuration });
+  emitVfx("timeStop", { unit });
   pushSfx("timeStop");
   pushEvent("시간 정지!", BALANCE.mythicUnits.chronoa.color);
 }
@@ -1271,6 +1288,7 @@ function castChainLightning(unit, x, y, first, damage) {
 function applyHit(p) {
   const target = p.target;
   const a = p.ability;
+  emitVfx("impact", { p });
 
   // 신화: 아스칼 브레스, 녹스 즉사, 나머지는 단일 피해 (크로노아/세라피나 능력은 공격과 별개)
   if (p.isMythic) {
@@ -1297,6 +1315,7 @@ function applyHit(p) {
       if (isBoss(target)) damage *= 1 + a.bossBonus;
       if (a.critChance && Math.random() < a.critChance) {
         damage *= a.critMul;
+        emitVfx("crit", { m: target });
         addEffect({ type: "text", text: "치명타!", x: target.x, y: target.y - 0.5, color: "#ff5a5a", time: BALANCE.effects.text });
       }
       dealDamage(target, damage, p.unit);
@@ -1364,6 +1383,7 @@ function updateUnits(dt) {
     } else {
       for (const target of targets) fireProjectile(unit, x, y, target, stats);
     }
+    emitVfx("attack", { unit, x, y, target: targets[0] });
     // 공격 소리 (신화는 아스칼만 따로, 나머지 신화는 공통 소리)
     pushSfx(unit.grade !== "mythic" ? "attack_" + unit.type : unit.type === "askal" ? "attack_mythic_askal" : "attack_mythic");
     unit.cooldown += 1 / stats.attackSpeed;
@@ -1400,7 +1420,7 @@ function updateProjectiles(dt) {
 function updateFires(dt) {
   for (const f of game.fires) {
     const burn = Math.min(dt, f.time); // 남은 시간보다 더 태우지 않게
-    for (const m of monstersInRange(f.x, f.y, f.radius)) dealDamage(m, f.dps * burn, f.source);
+    for (const m of monstersInRange(f.x, f.y, f.radius)) dealDamage(m, f.dps * burn, f.source, true);
     f.time -= dt;
   }
   game.fires = game.fires.filter((f) => f.time > 0);

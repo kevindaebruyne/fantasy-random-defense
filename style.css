@@ -396,6 +396,16 @@ button.debug {
 .aug-chip.tier-gold { background: #fff0c2; }
 .aug-chip.tier-prism { animation: prism-bg 3s linear infinite; }
 
+/* 새로 얻은 증강: 통통 튀며 등장 */
+.aug-chip.fresh { animation: chip-pop 0.6s ease-out; }
+.aug-chip.tier-prism.fresh { animation: chip-pop 0.6s ease-out, prism-bg 3s linear infinite; }
+
+@keyframes chip-pop {
+  0%   { transform: scale(0.4); filter: brightness(2); }
+  60%  { transform: scale(1.15); }
+  100% { transform: scale(1); filter: none; }
+}
+
 /* ---------- 화면 위 오버레이 공통 (시작/일시정지/끝) ---------- */
 .screen {
   position: absolute;
