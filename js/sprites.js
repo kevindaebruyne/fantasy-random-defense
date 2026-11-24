@@ -516,5 +516,93 @@ const Sprites = (() => {
     drawer(g, x, y + bob, r, now);
   }
 
-  return { getBackground, drawCave, drawCastleGate, drawSlotBase, drawUnit, drawMonster, roundRect };
+  // ---------- 픽셀 문양 (12x12 문자열 격자, 증강 30종 + 화면 아이콘) ----------
+  // 글자 하나 = 픽셀 하나. "." 은 빈칸, k 는 진한 테두리, 나머지는 팔레트 색
+
+  const INK = "#2a1d2e";
+
+  const ICONS = {
+    // ----- 실버 증강 -----
+    mercenary: [["....kkkk....", ".....kk.....", "....kTTk....", "...kBBBBk...", "..kBBBBBBk..", ".kBBBYYBBBk.", ".kBBYBBBBBk.", ".kBBBYYBBBk.", ".kBBBBBYBBk.", ".kBBBYYBBBk.", "..kBBBBBBk..", "...kkkkkk..."], { T: "#c9a227", B: "#b07a3a", Y: "#ffe066" }],
+    wall: [["..kkkkkkkk..", ".kSSSSSSSSk.", ".kSSSRRSSSk.", ".kSSRRRRSSk.", ".kSSSRRSSSk.", ".kSSSSSSSSk.", "..kSSSSSSk..", "...kSSSSk...", "....kSSk....", ".....kk.....", "............", "............"], { S: "#b8c4d0", R: "#ff4d4d" }],
+    sharpArrows: [["......kkkkk.", "......kSSSk.", ".......kSSk.", "......kBkSk.", ".....kBk.kk.", "....kBk.....", "...kBk......", ".kkBk.......", "kFFkk.......", "kFkFk.......", ".kFFk.......", "..kk........"], { S: "#d0d8e0", B: "#8b5a2b", F: "#ff4d4d" }],
+    frostBoost: [[".....kk.....", "..kk.II.kk..", "..kIkIIkIk..", "...kIIIIk...", ".kk.kIIk.kk.", "kIIIIWWIIIIk", "kIIIIWWIIIIk", ".kk.kIIk.kk.", "...kIIIIk...", "..kIkIIkIk..", "..kk.II.kk..", ".....kk....."], { I: "#6fc3ff", W: "#ffffff" }],
+    steelArmor: [["....kkk.....", "...kRRRk....", "...kkRkkk...", "..kSSSSSSk..", ".kSSSSSSSSk.", ".kSWSSSSSSk.", ".kkkkkkkkkk.", ".kSkSkSkSsk.", ".kSSSSSSSsk.", ".kSSSSSSSsk.", "..kSSSSSSk..", "...kkkkkk..."], { S: "#b8c4d0", s: "#7d8a99", W: "#ffffff", R: "#ff4d4d" }],
+    gunpowder: [["........Y...", ".......YRY..", "........Fk..", "....kkkFk...", "..kkBBBkk...", ".kBbbBBBBk..", "kBbBBBBBBBk.", "kBbBBBBBBBk.", "kBBBBBBBBBk.", "kBBBBBBBBBk.", ".kBBBBBBBk..", "..kkkkkkk..."], { B: "#3a3a4a", b: "#7a7a92", F: "#c9a227", Y: "#ffb347", R: "#ff4d4d" }],
+    smithDiscount: [["............", ".kkkkkkkkkk.", ".khhhhhhhhk.", ".kHHHHHHHHk.", ".kkkkWWkkkk.", "....kWWk....", "....kWWk..Y.", "....kWWk.YYY", "....kWWk..Y.", "....kWWk....", "....kWWk....", "....kkkk...."], { H: "#8a96a8", h: "#c3ccd8", W: "#8b5a2b", Y: "#ffd23f" }],
+    luckyCoin: [["...kkkkkk...", "..kYYYYYYk..", ".kYYYGGYYYk.", "kYYYGGGGYYyk", "kYYGGGGGGYyk", "kYYGGGGGGYyk", "kYYYGGGGYYyk", "kYYYYkkYYYyk", ".kYYYkYYYyk.", "..kYYYYYyk..", "...kkkkkk...", "............"], { Y: "#ffd23f", y: "#c9a227", G: "#5cb85c" }],
+    apprentice: [["........k...", ".......kYk..", ".....kkYYYkk", ".....kYYYYYk", "......kYYYk.", ".....kWkkYk.", "....kWk..k..", "...kWk......", "..kWk...P...", ".kWk...PPP..", ".kk.....P...", "............"], { W: "#8b5a2b", Y: "#ffe066", P: "#b06cff" }],
+    firstAid: [[".kkkkkkkkkk.", "kWWWWWWWWWWk", "kWWWkkkkWWWk", "kWWWkRRkWWWk", "kWkkkRRkkkWk", "kWkRRRRRRkWk", "kWkRRRRRRkWk", "kWkkkRRkkkWk", "kWWWkRRkWWWk", "kWWWkkkkWWWk", "kWWWWWWWWWWk", ".kkkkkkkkkk."], { W: "#ffffff", R: "#ff4d4d" }],
+    // ----- 골드 증강 -----
+    royalGrant: [["............", "............", ".k...k...k..", "kYk.kYk.kYk.", "kYYkYYYkYYk.", "kYYYYRYYYYk.", "kYYYYYYYYYk.", "kYRYYBYYRYk.", "kYYYYYYYYYk.", "kkkkkkkkkkk.", "............", "............"], { Y: "#ffd23f", R: "#ff4d4d", B: "#4aa3ff" }],
+    cheapSummon: [["......kkkkk.", ".....kTTTTk.", "....kTTTTTk.", "...kTTTTkTk.", "..kTTTTTTTk.", ".kTTTTTTTk..", "kTRRRRRTk...", "kTTTTTTk....", ".kTTTTk.....", "..kTTk......", "...kk.......", "............"], { T: "#ffd98a", R: "#ff4d4d" }],
+    storm: [["......kkkk..", ".....kYYk...", "....kYYk....", "...kYYk.....", "..kYYYYYYk..", "...kkkYYk...", ".....kYYk...", "....kYYk....", "...kYYk.....", "...kYk......", "...kk.......", "............"], { Y: "#ffe066" }],
+    warCry: [["........kk..", ".......kHk.Y", "......kHHk..", ".kk..kHHHkY.", ".kHkkHHHHk..", ".kHHBHHHHkYY", ".kHkkHHHHk..", ".kk..kHHHkY.", "......kHHk..", ".......kHk.Y", "........kk..", "............"], { H: "#f2e6c9", B: "#c9a227", Y: "#ff7a3a" }],
+    sniperTraining: [["....kRRk....", "..kkkRRkkk..", ".kk..RR..kk.", ".k...RR...k.", "kk........kk", "RRRRR..RRRRR", "RRRRR..RRRRR", "kk........kk", ".k...RR...k.", ".kk..RR..kk.", "..kkkRRkkk..", "....kRRk...."], { R: "#ff4d4d" }],
+    eternalWinter: [[".....kk.....", "....kWIk....", "...kWIIck...", "..kWIIIIck..", ".kWIIIIIIck.", "kWIIIIIIIIck", "kIIIIIIIIIck", ".kIIIIIIIck.", "..kIIIIIck..", "...kIIIck...", "....kIck....", ".....kk....."], { I: "#9fd8ff", W: "#ffffff", c: "#2f8fd8" }],
+    bossHunter: [["...kkkkkk...", ".kkSSSSSSkk.", "kSSSSSSSSSSk", "kSSSSSSSSSSk", "kSkkkSSkkkSk", "kSkRkSSkRkSk", "kSkkkSSkkkSk", "kSSSSkkSSSSk", ".kkSSSSSSkk.", "..kSkSSkSk..", "..kkkkkkkk..", "............"], { S: "#efe8d8", R: "#ff4d4d" }],
+    heroCall: [[".....kk.....", "....kPPk....", "....kPPk....", "kkkkkPPkkkkk", "kPPPPPPPPPPk", ".kPPPppPPPk.", "..kPPPPPPk..", "..kPPPPPPk..", ".kPPPkkPPPk.", ".kPPk..kPPk.", "kPkk....kkPk", "kk........kk"], { P: "#b06cff", p: "#e6d0ff" }],
+    goblinMerchant: [["............", "...kkkkkk...", "k.kGGGGGGk.k", "kkGGGGGGGGkk", "kGGwkGGwkGGk", ".kGGGGGGGGk.", ".kGGkkkkGGk.", "..kGGGGGGk..", "...kkkkkk...", ".......kkkk.", "......kYYYYk", ".......kkkk."], { G: "#7fbf3a", w: "#ffffff", Y: "#ffd23f" }],
+    skilledMerge: [[".kk..kk..kk.", "kBBkkBBkkBBk", ".kk..kk..kk.", "...k.kk.k...", "....kkkk....", "....kYYk....", "...kYYYYk...", "..kYYWYYYk..", ".kYYWYYYYYk.", "..kYYYYYYk..", "...kYYYYk...", "....kkkk...."], { B: "#4aa3ff", Y: "#ffd23f", W: "#ffffff" }],
+    // ----- 프리즘 증강 -----
+    blessing: [["............", "............", ".....kk.....", "....kYYk....", "kk..kYYk..kk", "kWWkYYYYkWWk", ".kWWYYYYWWk.", "..kWWYYWWk..", "..kWkYYkWk..", "...k.kk.k...", "............", "............"], { Y: "#ffd23f", W: "#ffffff" }],
+    legendReturn: [[".kkkkkkkkkk.", "kkOoOOOOOOkk", "kOkOoOOOOkOk", "kOkOoOOOOkOk", ".kkOOOOOOkk.", "...kOOOOk...", "....kOOk....", "....kOOk....", "...kkOOkk...", "..kOOOOOOk..", "..kkkkkkkk..", "............"], { O: "#ffa41b", o: "#ffe0a0" }],
+    doubleMerge: [[".....kk.....", "....kPPk....", "...kPPPPk...", "..kPPkkPPk..", ".kPPk..kPPk.", ".kkk.kk.kkk.", "....kPPk....", "...kPPPPk...", "..kPPkkPPk..", ".kPPk..kPPk.", ".kkk....kkk.", "............"], { P: "#e070ff" }],
+    fateDice: [[".kkkkkkkkkk.", "kWWWWWWWWWWk", "kWkkWWWWkkWk", "kWkkWWWWkkWk", "kWWWWWWWWWWk", "kWWWWRRWWWWk", "kWWWWRRWWWWk", "kWWWWWWWWWWk", "kWkkWWWWkkWk", "kWkkWWWWkkWk", "kWWWWWWWWWWk", ".kkkkkkkkkk."], { W: "#ffffff", R: "#ff4d4d" }],
+    archmage: [["............", ".kkkkkkkkkk.", "kBBBBBBBBBBk", "kBBBBYYBBBBk", "kBBBYYYYBBBk", "kBBBBYYBBBBk", "kBBBBBBBBBBk", "kBBBBBBBBBBk", "kkkkkkkkkkkk", "kPPPPPPPPPPk", ".kkkkkkkkkk.", "............"], { B: "#5a4fcf", Y: "#ffe066", P: "#f8e3b4" }],
+    timeWarp: [[".kkkkkkkkkk.", ".kWWWWWWWWk.", "..kSSSSSSk..", "..kSSSSSSk..", "...kSSSSk...", "....kGGk....", "....kGGk....", "...kGGGGk...", "..kGGSSGGk..", "..kGSSSSGk..", ".kWWWWWWWWk.", ".kkkkkkkkkk."], { W: "#c9a227", S: "#ffe066", G: "#d9f3ff" }],
+    awaken: [["..Y..YY..Y..", "............", "....kkkk....", "..kkWWWWkk..", ".kWWWkkWWWk.", "kWWWkRRkWWWk", "kWWWkRRkWWWk", ".kWWWkkWWWk.", "..kkWWWWkk..", "....kkkk....", "............", "..Y..YY..Y.."], { W: "#ffffff", R: "#c77dff", Y: "#ffd23f" }],
+    alchemist: [["....kkkk....", "....kWWk....", "....kWWk....", "...kWWWWk...", "..kWWWWWWk..", ".kWWWWWWWWk.", "kGGGGGGGGGGk", "kGgGGGGGGGGk", "kGGGGGgGGGGk", "kGGGGGGGGGGk", ".kGGGGGGGGk.", "..kkkkkkkk.."], { W: "#e0f6ff", G: "#5dd87a", g: "#c8ffd8" }],
+    gambler: [[".kkkkkkkkkk.", ".kWWWWWWWWk.", ".kWRRWWRRWk.", ".kRRRRRRRRk.", ".kRRRRRRRRk.", ".kWRRRRRRWk.", ".kWWRRRRWWk.", ".kWWWRRWWWk.", ".kWWWWWWWWk.", ".kWWWWWWWWk.", ".kWWWWWWWWk.", ".kkkkkkkkkk."], { W: "#ffffff", R: "#ff4d4d" }],
+    goldenHand: [["...k.k.k....", "..kYkYkYk...", "..kYkYkYk.k.", "..kYkYkYkkYk", "..kYYYYYkYYk", ".kkYYYYYYYk.", "kYkYYYYYYYk.", "kYYYYYYYYk..", ".kYYYYYYYk..", "..kYYYYYk...", "..kyyyyyk...", "..kkkkkkk..."], { Y: "#ffd23f", y: "#c9a227" }],
+
+    // ----- 화면 아이콘 -----
+    heart: [["............", "..kk....kk..", ".kRRk..kRRk.", "kRWRRkkRRRRk", "kRWRRRRRRRRk", "kRRRRRRRRRRk", ".kRRRRRRRRk.", "..kRRRRRRk..", "...kRRRRk...", "....kRRk....", ".....kk.....", "............"], { R: "#ff4d4d", W: "#ffffff" }],
+    coin: [["............", "...kkkkkk...", "..kYYYYYYk..", ".kYWYYYYYyk.", ".kYWYyyYYyk.", ".kYYYyyYYyk.", ".kYYYyyYYyk.", ".kYYYyyYYyk.", ".kYYYYYYYyk.", "..kyyyyyyk..", "...kkkkkk...", "............"], { Y: "#ffd23f", y: "#c9a227", W: "#fff6c0" }],
+    flag: [[".kk.........", ".kWkkkkkk...", ".kWkRRRRRk..", ".kWkRRRRRRk.", ".kWkRRRRRRk.", ".kWkRRRRRk..", ".kWkkkkkk...", ".kWk........", ".kWk........", ".kWk........", "kkkkk.......", "............"], { W: "#c7b38a", R: "#ff4d4d" }],
+    tower: [["............", ".kk.kkkk.kk.", ".kSkkSSkkSk.", ".kSSSSSSSSk.", "..kSSSSSSk..", "..kSSkkSSk..", "..kSkBBkSk..", "..kSkBBkSk..", "..kSSSSSSk..", "..kSSSSSSk..", ".kkkkkkkkkk.", "............"], { S: "#c3ccd8", B: "#6b4a2b" }],
+    slime: [["............", "............", "....kkkk....", "..kkMMMMkk..", ".kMMmMMMMMk.", ".kMMMMMMMMk.", "kMMwkMMwkMMk", "kMMkkMMkkMMk", "kMMMMMMMMMMk", ".kMMMMMMMMk.", "..kkkkkkkk..", "............"], { M: "#6ccf5a", m: "#c4f5b0", w: "#ffffff" }],
+    shield: [["..kkkkkkkk..", ".kSSSSSSSSk.", ".kSSSWWSSSk.", ".kSSWWWWSSk.", ".kSSSWWSSSk.", ".kSSSSSSSSk.", "..kSSSSSSk..", "...kSSSSk...", "....kSSk....", ".....kk.....", "............", "............"], { S: "#ffd23f", W: "#ffffff" }],
+    sword: [["..........kk", ".........kWk", "........kWk.", ".......kWk..", "......kWk...", "..k..kWk....", "..kYkWk.....", "...kYk......", "..kBkYk.....", ".kBk..k.....", "kBk.........", "kk.........."], { W: "#e8eef5", Y: "#ffd23f", B: "#8b5a2b" }],
+    skull: [["...kkkkkk...", ".kkSSSSSSkk.", "kSSSSSSSSSSk", "kSSSSSSSSSSk", "kSkkkSSkkkSk", "kSkkkSSkkkSk", "kSkkkSSkkkSk", "kSSSSkkSSSSk", ".kkSSSSSSkk.", "..kSkSSkSk..", "..kkkkkkkk..", "............"], { S: "#efe8d8" }],
+    pause: [["............", "............", "..kkk..kkk..", "..kkk..kkk..", "..kkk..kkk..", "..kkk..kkk..", "..kkk..kkk..", "..kkk..kkk..", "..kkk..kkk..", "..kkk..kkk..", "............", "............"], {}],
+    play: [["............", "............", "...kk.......", "...kkkk.....", "...kkkkkk...", "...kkkkkkkk.", "...kkkkkkkk.", "...kkkkkk...", "...kkkk.....", "...kk.......", "............", "............"], {}],
+    sound: [["............", ".....k......", "....kk...k..", "...kkk....k.", "kkkkkk..k..k", "kkkkkk...k.k", "kkkkkk...k.k", "kkkkkk..k..k", "...kkk....k.", "....kk...k..", ".....k......", "............"], {}],
+    mute: [["............", ".....k......", "....kk......", "...kkk......", "kkkkkk.R..R.", "kkkkkk..RR..", "kkkkkk..RR..", "kkkkkk.R..R.", "...kkk......", "....kk......", ".....k......", "............"], { R: "#ff4d4d" }],
+  };
+
+  // 문자열 격자 그리기: 글자 하나가 s x s 픽셀
+  function drawGrid(g, rows, palette, px, py, s) {
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
+      for (let c = 0; c < row.length; c++) {
+        const color = palette[row[c]];
+        if (!color) continue;
+        g.fillStyle = color;
+        g.fillRect(px + c * s, py + r * s, s, s);
+      }
+    }
+  }
+
+  // 문양 하나를 Canvas에 그린다 (Canvas 크기 = 격자 크기, 화면에서는 CSS로 확대)
+  function paintIcon(canvas, name) {
+    const icon = ICONS[name];
+    if (!icon) return;
+    const [rows, palette] = icon;
+    canvas.width = rows[0].length;
+    canvas.height = rows.length;
+    const g = canvas.getContext("2d");
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    drawGrid(g, rows, Object.assign({ k: INK }, palette), 0, 0, 1);
+  }
+
+  // 새 문양 Canvas 만들기 (className: CSS로 크기 지정)
+  function makeIcon(name, className = "icon") {
+    const canvas = document.createElement("canvas");
+    canvas.className = className;
+    paintIcon(canvas, name);
+    return canvas;
+  }
+
+  return { getBackground, drawCave, drawCastleGate, drawSlotBase, drawUnit, drawMonster, roundRect, paintIcon, makeIcon, drawGrid };
 })();

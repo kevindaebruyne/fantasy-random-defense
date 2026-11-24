@@ -8,6 +8,21 @@ const ctx = canvas.getContext("2d");
 const TILE = BALANCE.map.tileSize;
 canvas.width = BALANCE.map.cols * TILE;
 canvas.height = BALANCE.map.rows * TILE;
+ctx.imageSmoothingEnabled = false; // 픽셀 그림이 흐려지지 않게
+
+// 캔버스 글자도 갈무리 픽셀 폰트 (굵게는 쓰지 않음: 픽셀 폰트가 뭉개짐)
+const PX_FONT = "Galmuri11, sans-serif";
+
+// HTML 안의 <canvas data-icon="이름"> 에 픽셀 문양을 그린다
+for (const el of document.querySelectorAll("canvas[data-icon]")) Sprites.paintIcon(el, el.dataset.icon);
+
+// 버튼 안 문양 바꾸기 (바뀔 때만 다시 그림)
+function setButtonIcon(button, name) {
+  const icon = button.querySelector("canvas.icon");
+  if (icon.dataset.icon === name) return;
+  icon.dataset.icon = name;
+  Sprites.paintIcon(icon, name);
+}
 
 // 마우스 위치 (칸 단위 소수 좌표, 캔버스 밖이면 null)
 let mouse = null;
@@ -165,7 +180,7 @@ function drawUnitIcon(unit, x, y, scale) {
     ctx.lineWidth = 3;
     ctx.strokeStyle = look.color;
     ctx.stroke();
-    ctx.font = Math.round(14 * Math.max(scale, 0.8)) + "px sans-serif";
+    ctx.font = Math.round(14 * Math.max(scale, 0.8)) + "px " + PX_FONT;
     ctx.fillText(look.icon, x + radius * 0.75, y - radius * 0.75);
   }
 
@@ -321,7 +336,7 @@ function drawMonsters() {
       ctx.beginPath();
       ctx.arc(px, py, radius + 4, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.font = "12px sans-serif";
+      ctx.font = "12px " + PX_FONT;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("⏳", px + radius, py + radius);
@@ -407,7 +422,7 @@ function drawEffects() {
       ctx.fillRect(0, y, canvas.width, TILE);
     } else if (e.type === "text") {
       // 위로 떠오르는 글자
-      ctx.font = "bold 14px sans-serif";
+      ctx.font = "14px " + PX_FONT;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.lineWidth = 3;
@@ -503,7 +518,7 @@ function flushTooltip() {
   const t = pendingTooltip;
   pendingTooltip = null;
 
-  ctx.font = "bold 13px sans-serif";
+  ctx.font = "13px " + PX_FONT;
   const w = Math.max(ctx.measureText(t.title).width, ctx.measureText(t.detail).width) + 16;
   const h = 40;
   // 화면 밖으로 나가지 않게 위치 조정
@@ -520,7 +535,7 @@ function flushTooltip() {
   ctx.textBaseline = "top";
   ctx.fillStyle = t.color;
   ctx.fillText(t.title, x + 8, y + 5);
-  ctx.font = "12px sans-serif";
+  ctx.font = "12px " + PX_FONT;
   ctx.fillStyle = "#f0e6d2";
   ctx.fillText(t.detail, x + 8, y + 22);
 }
@@ -533,7 +548,7 @@ function drawTimeStopTint() {
   ctx.fillStyle = "rgba(110, 80, 200, " + (0.12 + 0.18 * t) + ")";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.globalAlpha = 0.25 * t;
-  ctx.font = "120px sans-serif";
+  ctx.font = "120px " + PX_FONT;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText("⏳", canvas.width / 2, canvas.height / 2);
@@ -567,7 +582,7 @@ function drawMythicBanner() {
   ctx.globalAlpha = fadeOut;
   ctx.fillStyle = "rgba(10, 5, 15, 0.7)";
   ctx.fillRect(0, canvas.height / 2 - 45, canvas.width, 90);
-  ctx.font = "bold " + Math.round(40 * (0.7 + 0.3 * pop)) + "px sans-serif";
+  ctx.font = Math.round(40 * (0.7 + 0.3 * pop)) + "px " + PX_FONT;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.shadowColor = mythicBanner.color;
@@ -597,7 +612,7 @@ function drawBossBar() {
   ctx.fillRect(x - 10, 4, w + 20, 44);
 
   // 이름 / 남은 시간
-  ctx.font = "bold 13px sans-serif";
+  ctx.font = "13px " + PX_FONT;
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.fillStyle = data.color;
@@ -626,7 +641,7 @@ function drawBossBar() {
   ctx.lineWidth = 1;
   ctx.strokeStyle = "#000";
   ctx.strokeRect(x, y, w, h);
-  ctx.font = "bold 11px sans-serif";
+  ctx.font = "11px " + PX_FONT;
   ctx.textAlign = "center";
   ctx.fillStyle = "#fff";
   ctx.fillText(Math.ceil(boss.hp).toLocaleString() + " / " + boss.maxHp.toLocaleString(), x + w / 2, y + h / 2 + 1);
@@ -1094,11 +1109,11 @@ function renderAugmentOverlay() {
     const aug = getAugment(id);
     const card = document.createElement("div");
     card.className = "aug-card tier-" + aug.tier;
-    card.style.setProperty("--tier-color", tier.color);
     card.innerHTML =
       '<div class="aug-tier">' + tier.name + "</div>" +
       '<div class="aug-name">' + aug.name + "</div>" +
       '<div class="aug-desc">' + aug.desc + "</div>";
+    card.insertBefore(Sprites.makeIcon(id), card.children[1]);
     card.addEventListener("click", () => chooseAugment(id));
     elAugmentCards.appendChild(card);
   }
@@ -1123,13 +1138,19 @@ function renderAugmentList() {
   }
   for (const id of game.augments) {
     const aug = getAugment(id);
-    const chip = document.createElement("div");
-    chip.className = "aug-chip";
-    chip.style.setProperty("--tier-color", BALANCE.augments.tiers[aug.tier].color);
-    chip.textContent = aug.name;
+    const chip = makeAugmentChip(aug);
     chip.title = "[" + BALANCE.augments.tiers[aug.tier].name + "] " + aug.desc;
     elAugmentItems.appendChild(chip);
   }
+}
+
+// 고른 증강 한 줄: 작은 문양 + 이름 (등급별 바탕색)
+function makeAugmentChip(aug) {
+  const chip = document.createElement("div");
+  chip.className = "aug-chip tier-" + aug.tier;
+  chip.appendChild(Sprites.makeIcon(aug.id));
+  chip.appendChild(document.createTextNode(aug.name));
+  return chip;
 }
 
 // 처음 상태로 다시 시작 (시작 화면은 건너뛰고 바로 게임)
@@ -1172,7 +1193,7 @@ btnSpeed.addEventListener("click", () => {
 });
 
 function updateSoundButtons() {
-  btnMute.textContent = Sound.isMuted() ? "🔇" : "🔊";
+  setButtonIcon(btnMute, Sound.isMuted() ? "mute" : "sound");
   elVolume.value = Math.round(Sound.getVolume() * 100);
 }
 
@@ -1200,7 +1221,7 @@ let shownEndKey = "";
 function renderScreens() {
   elStartScreen.hidden = uiState.started;
   elPauseScreen.hidden = !(uiState.paused && uiState.started && !isGameEnded());
-  btnPause.textContent = uiState.paused ? "▶" : "⏸";
+  setButtonIcon(btnPause, uiState.paused ? "play" : "pause");
   btnPause.disabled = !uiState.started || isGameEnded();
 
   const endKey = game.isCleared ? "clear" : game.isGameOver ? "over" : "";
@@ -1212,7 +1233,8 @@ function renderScreens() {
   const cleared = endKey === "clear";
   elEndScreen.classList.toggle("cleared", cleared);
   elEndScreen.classList.toggle("defeat", !cleared);
-  elEndIcon.textContent = cleared ? "👑" : "💀";
+  elEndIcon.innerHTML = "";
+  elEndIcon.appendChild(Sprites.makeIcon(cleared ? "royalGrant" : "skull"));
   elEndTitle.textContent = cleared ? "클리어!" : "게임 오버";
   elEndReason.textContent = cleared ? "고대 드래곤을 쓰러뜨리고 왕국을 지켜냈습니다" : game.gameOverReason;
   elEndStats.innerHTML =
@@ -1226,10 +1248,7 @@ function renderScreens() {
   }
   for (const id of game.augments) {
     const aug = getAugment(id);
-    const chip = document.createElement("div");
-    chip.className = "aug-chip";
-    chip.style.setProperty("--tier-color", BALANCE.augments.tiers[aug.tier].color);
-    chip.textContent = aug.name;
+    const chip = makeAugmentChip(aug);
     chip.title = aug.desc;
     elEndAugments.appendChild(chip);
   }

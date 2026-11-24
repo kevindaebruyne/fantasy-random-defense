@@ -10,18 +10,18 @@
   <div id="app">
     <!-- 상단 정보 표시 -->
     <div id="hud" class="panel">
-      <div class="stat">❤️ 생명력 <span id="life">20</span></div>
-      <div class="stat">💰 골드 <span id="gold">60</span></div>
-      <div class="stat">🌊 웨이브 <span id="wave">0</span> / <span id="totalWaves">40</span></div>
-      <div class="stat">🏰 배치 <span id="slotsUsed">0</span> / <span id="slotsTotal">16</span></div>
-      <div class="stat">👾 남은 몬스터 <span id="remaining">0</span></div>
-      <div class="stat" id="shieldStat" hidden>🛡️ 보호막 <span id="shield">준비</span></div>
+      <div class="stat"><canvas class="icon" data-icon="heart"></canvas>생명력 <span id="life">20</span></div>
+      <div class="stat"><canvas class="icon" data-icon="coin"></canvas>골드 <span id="gold">60</span></div>
+      <div class="stat"><canvas class="icon" data-icon="flag"></canvas>웨이브 <span id="wave">0</span>/<span id="totalWaves">40</span></div>
+      <div class="stat"><canvas class="icon" data-icon="tower"></canvas>배치 <span id="slotsUsed">0</span>/<span id="slotsTotal">16</span></div>
+      <div class="stat"><canvas class="icon" data-icon="slime"></canvas>몬스터 <span id="remaining">0</span></div>
+      <div class="stat" id="shieldStat" hidden><canvas class="icon" data-icon="shield"></canvas>보호막 <span id="shield">준비</span></div>
 
       <!-- 오른쪽: 일시정지, 속도, 소리 -->
       <div id="systemButtons">
-        <button id="btnPause" class="icon-btn" title="일시정지 (P)">⏸</button>
+        <button id="btnPause" class="icon-btn" title="일시정지 (P)"><canvas class="icon" data-icon="pause"></canvas></button>
         <button id="btnSpeed" class="icon-btn" title="게임 속도">1배</button>
-        <button id="btnMute" class="icon-btn" title="음소거">🔊</button>
+        <button id="btnMute" class="icon-btn" title="음소거"><canvas class="icon" data-icon="sound"></canvas></button>
         <input id="volume" type="range" min="0" max="100" value="60" title="볼륨">
       </div>
     </div>
@@ -33,14 +33,14 @@
 
         <!-- 시작 화면 -->
         <div id="startScreen" class="screen">
-          <div class="title-ornament">⚔</div>
+          <div class="title-ornament"><canvas class="icon" data-icon="sword"></canvas><canvas class="icon flip" data-icon="sword"></canvas></div>
           <h1 class="game-title">판타지 랜덤 디펜스</h1>
           <p class="game-subtitle">40웨이브를 버티고 고대 드래곤을 쓰러뜨려라</p>
           <button id="btnStart" class="big-btn">게임 시작</button>
           <ul class="how-to">
-            <li>💰 골드로 <b>소환</b>하면 랜덤 유닛이 길 옆 칸에 놓입니다</li>
-            <li>🔁 한 칸에는 같은 캐릭터만 2명까지, 3번째가 들어오면 <b>합성</b></li>
-            <li>👑 10웨이브마다 보스! 잡으면 <b>증강</b>을 고릅니다</li>
+            <li><canvas class="icon" data-icon="coin"></canvas>골드로 <b>소환</b>하면 랜덤 유닛이 길 옆 칸에 놓입니다</li>
+            <li><canvas class="icon" data-icon="skilledMerge"></canvas>한 칸에는 같은 캐릭터만 2명까지, 3번째가 들어오면 <b>합성</b></li>
+            <li><canvas class="icon" data-icon="royalGrant"></canvas>10웨이브마다 보스! 잡으면 <b>증강</b>을 고릅니다</li>
           </ul>
         </div>
 
@@ -98,7 +98,7 @@
 
   <!-- 개발자 패널 (balance.js의 DEBUG가 true일 때만 보임) -->
   <div id="devPanel" class="dev-panel" hidden>
-    <div class="dev-title">개발자 패널</div>
+    <div class="dev-title">개발자 패널 (DEBUG)</div>
     <div class="dev-row">
       <select id="devUnitType"></select>
       <select id="devUnitGrade"></select>
