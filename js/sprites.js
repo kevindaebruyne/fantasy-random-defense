@@ -1,9 +1,13 @@
 // =============================================
-// sprites.js - 그림 (Canvas 도형으로 그리는 배경, 유닛, 몬스터. 이미지 파일 없음)
-// 11단계: 풀밭/돌길/동굴/성문 배경, 유닛 12종 캐릭터, 몬스터 4종 + 보스 4종
+// sprites.js - 그림 (픽셀아트를 코드로 그린다)
+// 문자열 격자(글자 하나 = 픽셀 하나)로 유닛, 몬스터, 보스, 문양을 만들고
+// 처음 한 번만 작은 Canvas에 그려 둔 뒤(캐싱) 매 프레임에는 확대 복사만 한다.
+// assets 폴더에 같은 이름의 PNG(예: assets/archer.png)가 있으면 그 그림을 쓴다.
 // =============================================
 
 const Sprites = (() => {
+  const INK = "#2a1d2e"; // 모든 그림의 테두리 색
+
   // 같은 모양이 매번 나오도록 정해진 순서의 난수 (배경용)
   function seededRandom(seed) {
     let s = seed >>> 0;
@@ -16,510 +20,650 @@ const Sprites = (() => {
     };
   }
 
-  // ---------- 배경 (한 번만 그려 두고 매 프레임 복사) ----------
+  // 작은 Canvas 만들기 (픽셀이 흐려지지 않게)
+  function makeCanvas(w, h) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    return { c, g };
+  }
 
+  // 사각형 목록 그리기: [x, y, 폭, 높이, 색] (색이 "k"면 테두리 색)
+  function drawRects(g, list, px, py, s) {
+    for (const [x, y, w, h, col] of list) {
+      g.fillStyle = col === "k" ? INK : col;
+      g.fillRect(px + x * s, py + y * s, w * s, h * s);
+    }
+  }
+
+  // 픽셀 원 (반지름 r, 가운데 cx, cy) - 오라, 바위, 폭발 등에 사용
+  function pixelDisc(g, cx, cy, r, color, s = 1) {
+    g.fillStyle = color;
+    for (let dy = -r; dy <= r; dy++) {
+      const half = Math.floor(Math.sqrt(r * r - dy * dy) + 0.3);
+      g.fillRect((cx - half) * s, (cy + dy) * s, (half * 2 + 1) * s, s);
+    }
+  }
+
+  // ---------- 색 계산 (상태별 색 바꾸기) ----------
+
+  function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function rgbToHex([r, g, b]) {
+    return "#" + ((1 << 24) | (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b)).toString(16).slice(1);
+  }
+  function mix(hex, target, t) {
+    const a = hexToRgb(hex);
+    const b = hexToRgb(target);
+    return rgbToHex(a.map((v, i) => v + (b[i] - v) * t));
+  }
+  function gray(hex) {
+    const [r, g, b] = hexToRgb(hex);
+    const v = r * 0.3 + g * 0.55 + b * 0.15;
+    return rgbToHex([v, v, v * 1.05 > 255 ? 255 : v * 1.05]);
+  }
+
+  // 상태별 팔레트: flash 하얗게(맞음), slow 파랗게(둔화), stop 회색(시간 정지), rage 붉게(분노)
+  function tintPalette(palette, state) {
+    if (!state) return palette;
+    const out = {};
+    for (const [key, col] of Object.entries(palette)) {
+      if (key === "k" || !col || col[0] !== "#") { out[key] = col; continue; }
+      if (state === "flash") out[key] = "#ffffff";
+      else if (state === "slow") out[key] = mix(col, "#6fc8ff", 0.5);
+      else if (state === "stop") out[key] = gray(col);
+      else if (state === "rage") out[key] = mix(col, "#ff2a2a", 0.4);
+      else out[key] = col;
+    }
+    return out;
+  }
+  function tintRects(list, state) {
+    if (!state) return list;
+    return list.map(([x, y, w, h, col]) => [x, y, w, h, col === "k" ? "k" : tintPalette({ c: col }, state).c]);
+  }
+
+  // ---------- assets 폴더의 PNG (있으면 코드 그림 대신 사용) ----------
+
+  const images = {};
+  function loadImages(keys) {
+    for (const key of keys) {
+      const img = new Image();
+      img.onload = () => (images[key] = img);
+      img.onerror = () => {}; // 파일이 없으면 코드 그림을 쓴다
+      img.src = "assets/" + key + ".png";
+    }
+  }
+
+  // PNG를 발밑(feetY) 기준으로 그리기
+  function drawImageAt(g, img, x, feetY, size) {
+    const h = size;
+    const w = (img.width / img.height) * h;
+    g.drawImage(img, Math.round(x - w / 2), Math.round(feetY - h), Math.round(w), Math.round(h));
+  }
+
+  // =============================================
+  // 배경: 밝은 풀밭, 모래색 길, 꽃과 돌, 배치 칸, 입구 동굴, 출구 성
+  // 12 x 12 "큰 픽셀"로 한 칸을 그린 뒤 4배로 확대 (한 번만 그려 둠)
+  // =============================================
+
+  const AP = 12; // 한 칸의 큰 픽셀 수
   let backgroundCache = null;
 
   function getBackground(T, cols, rows, pathTiles) {
     if (backgroundCache) return backgroundCache;
-    const canvas = document.createElement("canvas");
-    canvas.width = cols * T;
-    canvas.height = rows * T;
-    const g = canvas.getContext("2d");
-    const rand = seededRandom(20261123);
+    const W = cols * AP;
+    const H = rows * AP;
+    const { c: art, g } = makeCanvas(W, H);
+    const rand = seededRandom(20261124);
+    const isPath = (c, r) => pathTiles.has(c + "," + r);
+    const slotSet = new Set(BALANCE.map.slots.map((s) => s.col + "," + s.row));
+    const exitRow = BALANCE.map.path[BALANCE.map.path.length - 1].row;
+    const entryRow = BALANCE.map.path[0].row;
+    // 성과 동굴이 차지하는 칸 (꽃, 덤불을 놓지 않음)
+    const reserved = (c, r) => (c === cols - 1 && Math.abs(r - exitRow) <= 1) || (c === 0 && Math.abs(r - entryRow) <= 1);
 
-    // 풀밭: 칸마다 살짝 다른 초록 + 얼룩 + 풀잎 + 작은 꽃
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const shade = 0.9 + rand() * 0.15;
-        g.fillStyle = "rgb(" + Math.round(58 * shade) + "," + Math.round(104 * shade) + "," + Math.round(52 * shade) + ")";
-        g.fillRect(c * T, r * T, T, T);
-      }
+    // 풀밭
+    g.fillStyle = "#8fd866";
+    g.fillRect(0, 0, W, H);
+    for (let i = 0; i < W * H * 0.18; i++) {
+      g.fillStyle = rand() < 0.5 ? "#7cc657" : "#a2e27a";
+      g.fillRect(Math.floor(rand() * W), Math.floor(rand() * H), 1, 1);
     }
-    for (let i = 0; i < cols * rows * 3; i++) {
-      g.fillStyle = rand() < 0.5 ? "rgba(30, 70, 30, 0.25)" : "rgba(120, 170, 80, 0.18)";
-      g.beginPath();
-      g.arc(rand() * cols * T, rand() * rows * T, 4 + rand() * 10, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.lineWidth = 1.2;
-    for (let i = 0; i < cols * rows * 14; i++) {
-      const x = rand() * cols * T;
-      const y = rand() * rows * T;
-      g.strokeStyle = rand() < 0.5 ? "rgba(140, 200, 90, 0.55)" : "rgba(25, 60, 25, 0.5)";
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + (rand() - 0.5) * 4, y - 3 - rand() * 4);
-      g.stroke();
-    }
-    for (let i = 0; i < 40; i++) {
-      const x = rand() * cols * T;
-      const y = rand() * rows * T;
-      if (pathTiles.has(Math.floor(x / T) + "," + Math.floor(y / T))) continue;
-      g.fillStyle = ["#f6e27a", "#f0f0f0", "#e88ad0", "#8ab4f0"][Math.floor(rand() * 4)];
-      for (let p = 0; p < 4; p++) {
-        g.beginPath();
-        g.arc(x + Math.cos(p * Math.PI / 2) * 2, y + Math.sin(p * Math.PI / 2) * 2, 1.6, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.fillStyle = "#c08020";
-      g.beginPath();
-      g.arc(x, y, 1, 0, Math.PI * 2);
-      g.fill();
+    // 풀잎 (2픽셀 세로)
+    for (let i = 0; i < W * H * 0.02; i++) {
+      const x = Math.floor(rand() * W);
+      const y = Math.floor(rand() * H);
+      g.fillStyle = "#6fb84e";
+      g.fillRect(x, y, 1, 2);
+      g.fillStyle = "#b6ec8c";
+      g.fillRect(x + 1, y + 1, 1, 1);
     }
 
-    // 돌길: 흙바닥 + 둥근 돌 + 가장자리 그림자
+    // 모래색 길 (풀밭과 닿는 쪽은 진한 테두리)
     for (const key of pathTiles) {
       const [c, r] = key.split(",").map(Number);
       if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-      g.fillStyle = "#8a7050";
-      g.fillRect(c * T, r * T, T, T);
-      for (let i = 0; i < 7; i++) {
-        const sx = c * T + 4 + rand() * (T - 8);
-        const sy = r * T + 4 + rand() * (T - 8);
-        const sr = 5 + rand() * 6;
-        const v = 140 + Math.floor(rand() * 40);
-        g.fillStyle = "rgb(" + v + "," + (v - 10) + "," + (v - 25) + ")";
-        g.beginPath();
-        g.ellipse(sx, sy, sr, sr * 0.8, rand() * Math.PI, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = "rgba(60, 45, 30, 0.6)";
-        g.lineWidth = 1;
-        g.stroke();
+      const x0 = c * AP;
+      const y0 = r * AP;
+      g.fillStyle = "#f0d49a";
+      g.fillRect(x0, y0, AP, AP);
+      for (let i = 0; i < 14; i++) {
+        g.fillStyle = rand() < 0.6 ? "#e2be7c" : "#f8e3b4";
+        g.fillRect(x0 + Math.floor(rand() * AP), y0 + Math.floor(rand() * AP), rand() < 0.3 ? 2 : 1, 1);
       }
-    }
-    // 길 가장자리: 풀밭과 닿는 쪽에 어두운 테두리
-    g.strokeStyle = "rgba(40, 30, 15, 0.5)";
-    g.lineWidth = 3;
-    for (const key of pathTiles) {
-      const [c, r] = key.split(",").map(Number);
-      const sides = [[0, -1, c * T, r * T, (c + 1) * T, r * T], [0, 1, c * T, (r + 1) * T, (c + 1) * T, (r + 1) * T],
-        [-1, 0, c * T, r * T, c * T, (r + 1) * T], [1, 0, (c + 1) * T, r * T, (c + 1) * T, (r + 1) * T]];
-      for (const [dc, dr, x1, y1, x2, y2] of sides) {
-        if (pathTiles.has((c + dc) + "," + (r + dr))) continue;
-        g.beginPath();
-        g.moveTo(x1, y1);
-        g.lineTo(x2, y2);
-        g.stroke();
+      g.fillStyle = "#c99a55";
+      if (!isPath(c, r - 1)) g.fillRect(x0, y0, AP, 1);
+      if (!isPath(c, r + 1)) g.fillRect(x0, y0 + AP - 1, AP, 1);
+      if (!isPath(c - 1, r)) g.fillRect(x0, y0, 1, AP);
+      if (!isPath(c + 1, r)) g.fillRect(x0 + AP - 1, y0, 1, AP);
+      // 안쪽 모서리 점
+      if (!isPath(c - 1, r - 1)) g.fillRect(x0, y0, 1, 1);
+      if (!isPath(c + 1, r - 1)) g.fillRect(x0 + AP - 1, y0, 1, 1);
+      if (!isPath(c - 1, r + 1)) g.fillRect(x0, y0 + AP - 1, 1, 1);
+      if (!isPath(c + 1, r + 1)) g.fillRect(x0 + AP - 1, y0 + AP - 1, 1, 1);
+      // 길 위 작은 자갈
+      if (rand() < 0.5) {
+        const sx = x0 + 2 + Math.floor(rand() * (AP - 5));
+        const sy = y0 + 2 + Math.floor(rand() * (AP - 5));
+        g.fillStyle = "#d8c8a8";
+        g.fillRect(sx, sy, 2, 1);
+        g.fillStyle = "#b09a74";
+        g.fillRect(sx, sy + 1, 2, 1);
       }
     }
 
+    // 풀밭 칸: 꽃, 돌, 덤불
+    const FLOWERS = ["#ffffff", "#ffe066", "#ff9ac1", "#b8a6ff"];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (isPath(c, r) || slotSet.has(c + "," + r) || reserved(c, r)) continue;
+        const x0 = c * AP;
+        const y0 = r * AP;
+        const roll = rand();
+        if (roll < 0.12) {
+          drawBush(g, x0 + 2 + Math.floor(rand() * 3), y0 + 3 + Math.floor(rand() * 3));
+          continue;
+        }
+        // 꽃 0~2송이 (가운데 점 + 꽃잎 4개)
+        const n = rand() < 0.55 ? 1 + Math.floor(rand() * 2) : 0;
+        for (let i = 0; i < n; i++) {
+          const fx = x0 + 2 + Math.floor(rand() * (AP - 4));
+          const fy = y0 + 2 + Math.floor(rand() * (AP - 4));
+          if (rand() < 0.5) {
+            g.fillStyle = FLOWERS[Math.floor(rand() * FLOWERS.length)];
+            g.fillRect(fx, fy, 1, 1);
+          } else {
+            g.fillStyle = FLOWERS[Math.floor(rand() * FLOWERS.length)];
+            g.fillRect(fx - 1, fy, 1, 1);
+            g.fillRect(fx + 1, fy, 1, 1);
+            g.fillRect(fx, fy - 1, 1, 1);
+            g.fillRect(fx, fy + 1, 1, 1);
+            g.fillStyle = "#ffb347";
+            g.fillRect(fx, fy, 1, 1);
+          }
+        }
+        // 작은 돌
+        if (rand() < 0.22) {
+          const sx = x0 + 1 + Math.floor(rand() * (AP - 4));
+          const sy = y0 + 1 + Math.floor(rand() * (AP - 3));
+          g.fillStyle = "#c8c2b4";
+          g.fillRect(sx, sy, 3, 1);
+          g.fillStyle = "#9a9284";
+          g.fillRect(sx, sy + 1, 3, 1);
+          g.fillStyle = "#ffffff";
+          g.fillRect(sx, sy, 1, 1);
+        }
+      }
+    }
+
+    // 배치 칸: 나무 테두리 + 밝은 돌판
+    for (const s of BALANCE.map.slots) drawSlotPad(g, s.col * AP, s.row * AP);
+
+    drawCave(g, 0, entryRow * AP);
+    drawCastle(g, (cols - 1) * AP, exitRow * AP);
+
+    // 4배 확대해서 최종 배경으로
+    const { c: canvas, g: big } = makeCanvas(cols * T, rows * T);
+    big.drawImage(art, 0, 0, cols * T, rows * T);
     backgroundCache = canvas;
     return canvas;
   }
 
-  // 입구 동굴: 바위 언덕 + 어두운 구멍
-  function drawCave(g, T, row) {
-    const cx = 0.25 * T;
-    const cy = (row + 0.5) * T;
-    // 바위 덩어리
-    const rocks = [[-0.2, -0.9, 0.75], [0.35, -0.75, 0.55], [-0.1, 0.85, 0.7], [0.4, 0.7, 0.5], [-0.35, 0, 0.8]];
-    for (const [dx, dy, rr] of rocks) {
-      const grad = g.createRadialGradient(cx + dx * T - 6, cy + dy * T - 6, 2, cx + dx * T, cy + dy * T, rr * T);
-      grad.addColorStop(0, "#8d8a85");
-      grad.addColorStop(1, "#4a4540");
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(cx + dx * T, cy + dy * T, rr * T, 0, Math.PI * 2);
-      g.fill();
+  // 덤불 (7 x 5)
+  function drawBush(g, x, y) {
+    const BUSH = ["..kkk..", ".kGGGk.", "kGgGGGk", "kGGGgGk", ".kkkkk."];
+    drawGrid(g, BUSH, { k: "#3f7a2c", G: "#5aa83e", g: "#8fd866" }, x, y, 1);
+  }
+
+  // 배치 칸 받침 (12 x 12 칸 안에 10 x 10)
+  function drawSlotPad(g, x, y) {
+    g.fillStyle = "#6fb84e"; // 아래 그림자
+    g.fillRect(x + 2, y + 11, 9, 1);
+    g.fillStyle = "#8a6f45";
+    g.fillRect(x + 2, y + 1, 8, 10);
+    g.fillRect(x + 1, y + 2, 10, 8);
+    g.fillStyle = "#c7b38a";
+    g.fillRect(x + 2, y + 2, 8, 8);
+    g.fillStyle = "#ddd0ac"; // 위쪽 밝은 줄
+    g.fillRect(x + 2, y + 2, 8, 1);
+    g.fillStyle = "#a8956c"; // 돌판 금
+    g.fillRect(x + 2, y + 6, 3, 1);
+    g.fillRect(x + 7, y + 5, 3, 1);
+    g.fillRect(x + 6, y + 8, 2, 1);
+  }
+
+  // 입구 동굴: 바위 언덕 + 어두운 구멍 (왼쪽 끝)
+  function drawCave(g, x, rowY) {
+    const cy = rowY + 6;
+    const rocks = [[3, cy - 9, 5], [8, cy - 8, 3], [2, cy + 9, 5], [8, cy + 8, 3], [-1, cy, 7]];
+    for (const [rx, ry, rr] of rocks) {
+      pixelDisc(g, x + rx, ry, rr + 1, INK);
+      pixelDisc(g, x + rx, ry, rr, "#9a9488");
+      pixelDisc(g, x + rx - 1, ry - 1, Math.max(1, rr - 2), "#bdb6a8");
     }
     // 동굴 입구 (아치)
-    g.fillStyle = "#0d0a0a";
-    g.beginPath();
-    g.ellipse(cx + 0.15 * T, cy + 0.1 * T, 0.42 * T, 0.5 * T, 0, 0, Math.PI * 2);
-    g.fill();
-    const glow = g.createRadialGradient(cx, cy, 2, cx, cy, 0.5 * T);
-    glow.addColorStop(0, "rgba(200, 40, 40, 0.35)");
-    glow.addColorStop(1, "rgba(200, 40, 40, 0)");
-    g.fillStyle = glow;
-    g.beginPath();
-    g.arc(cx, cy, 0.5 * T, 0, Math.PI * 2);
-    g.fill();
+    g.fillStyle = INK;
+    g.fillRect(x, cy - 5, 5, 11);
+    g.fillRect(x + 5, cy - 4, 1, 9);
+    g.fillRect(x + 6, cy - 2, 1, 6);
+    g.fillStyle = "#1a1020";
+    g.fillRect(x, cy - 4, 4, 9);
+    // 길이 동굴로 이어지게
+    g.fillStyle = "#c99a55";
+    g.fillRect(x, cy + 5, 7, 1);
   }
 
-  // 출구 성문: 돌벽 + 탑 2개 + 나무 문 + 깃발
-  function drawCastleGate(g, T, cols, row, now) {
-    const x = (cols - 1) * T;
-    const top = (row - 1) * T + 6;
-    const bottom = (row + 2) * T - 2;
+  // 출구 성 (오른쪽 끝, 세 칸 높이)
+  function drawCastle(g, x, rowY) {
+    const top = rowY - AP + 1;
+    const bottom = rowY + AP * 2 - 1;
     // 벽
-    g.fillStyle = "#77706a";
-    g.fillRect(x + 4, top + 14, T - 4, bottom - top - 14);
-    // 벽돌 줄
-    g.strokeStyle = "rgba(40, 35, 30, 0.5)";
-    g.lineWidth = 1;
-    for (let y = top + 22; y < bottom; y += 10) {
-      g.beginPath();
-      g.moveTo(x + 4, y);
-      g.lineTo(x + T, y);
-      g.stroke();
+    g.fillStyle = INK;
+    g.fillRect(x, top + 4, AP, bottom - top - 4);
+    g.fillStyle = "#c3ccd8";
+    g.fillRect(x + 1, top + 5, AP - 1, bottom - top - 6);
+    g.fillStyle = "#9aa6b8"; // 벽돌 줄
+    for (let y = top + 8; y < bottom - 1; y += 3) {
+      g.fillRect(x + 1, y, AP - 1, 1);
+      const off = ((y - top) / 3) % 2 ? 3 : 6;
+      g.fillRect(x + off, y - 2, 1, 2);
     }
-    // 탑 (위아래)
-    for (const ty of [top, bottom - 26]) {
-      g.fillStyle = "#8a837c";
-      g.fillRect(x + 2, ty, T - 2, 26);
-      g.fillStyle = "#5a544e";
-      for (let i = 0; i < 4; i++) g.fillRect(x + 4 + i * 11, ty - 5, 7, 6); // 성가퀴
+    // 위쪽 성가퀴 + 빨간 지붕 탑
+    g.fillStyle = INK;
+    for (let i = 0; i < 4; i++) g.fillRect(x + i * 3, top + 2, 2, 3);
+    g.fillStyle = "#c3ccd8";
+    for (let i = 0; i < 4; i++) g.fillRect(x + i * 3, top + 3, 1, 2);
+    // 아래쪽 받침
+    g.fillStyle = "#8a96a8";
+    g.fillRect(x + 1, bottom - 3, AP - 1, 2);
+    // 문 (길이 들어가는 줄)
+    const gy = rowY + 1;
+    g.fillStyle = INK;
+    g.fillRect(x, gy + 1, 9, 10);
+    g.fillRect(x + 1, gy, 7, 1);
+    g.fillStyle = "#3a2618";
+    g.fillRect(x, gy + 2, 8, 9);
+    g.fillRect(x + 1, gy + 1, 6, 1);
+    g.fillStyle = "#c9a227"; // 쇠창살
+    for (let i = 1; i < 8; i += 2) g.fillRect(x + i, gy + 2, 1, 4);
+    g.fillRect(x, gy + 4, 8, 1);
+    // 문 앞 길
+    g.fillStyle = "#f0d49a";
+    g.fillRect(x, gy + 8, 8, 3);
+  }
+
+  // 매 프레임: 동굴 속 눈 깜빡임 + 성 깃발 펄럭임
+  function drawMapAnim(g, T, cols, now) {
+    const s = T / AP;
+    const entryRow = BALANCE.map.path[0].row;
+    const exitRow = BALANCE.map.path[BALANCE.map.path.length - 1].row;
+    // 동굴 속 빨간 눈 (가끔 깜빡임)
+    if (Math.floor(now / 160) % 25 !== 0) {
+      g.fillStyle = "#ff4d4d";
+      const ey = (entryRow * AP + 5) * s;
+      g.fillRect(1 * s, ey, s, s);
+      g.fillRect(3 * s, ey, s, s);
     }
-    // 문 (아치형 나무 문 + 쇠창살)
-    const gy = row * T;
-    g.fillStyle = "#2a1a0c";
-    g.beginPath();
-    g.moveTo(x + 4, gy + T);
-    g.lineTo(x + 4, gy + 14);
-    g.quadraticCurveTo(x + T / 2 + 2, gy - 6, x + T, gy + 14);
-    g.lineTo(x + T, gy + T);
-    g.fill();
-    g.strokeStyle = "#a08040";
-    g.lineWidth = 2;
-    for (let i = 1; i < 4; i++) {
-      g.beginPath();
-      g.moveTo(x + 4 + i * 11, gy + 8);
-      g.lineTo(x + 4 + i * 11, gy + T);
-      g.stroke();
+    // 깃발
+    const fx = ((cols - 1) * AP + 6) * s;
+    const fy = ((exitRow - 1) * AP - 6) * s;
+    g.fillStyle = INK;
+    g.fillRect(fx, fy, s, 9 * s);
+    const wave = Math.floor(now / 250) % 2;
+    const FLAG = wave ? [[-5, 0, 5, 1], [-6, 1, 6, 2], [-5, 3, 5, 1]] : [[-5, 1, 5, 1], [-6, 2, 6, 2], [-4, 0, 4, 1]];
+    for (const [dx, dy, w, h] of FLAG) {
+      g.fillStyle = INK;
+      g.fillRect(fx + dx * s - s, fy + dy * s, (w + 1) * s, h * s + s);
     }
-    g.beginPath();
-    g.moveTo(x + 4, gy + 26);
-    g.lineTo(x + T, gy + 26);
-    g.stroke();
-    // 깃발 (펄럭임)
-    const wave = Math.sin(now / 250) * 3;
-    g.strokeStyle = "#3a2a1a";
-    g.beginPath();
-    g.moveTo(x + T / 2, top - 4);
-    g.lineTo(x + T / 2, top - 22);
-    g.stroke();
-    g.fillStyle = "#c03030";
-    g.beginPath();
-    g.moveTo(x + T / 2, top - 22);
-    g.quadraticCurveTo(x + T / 2 - 8, top - 18 + wave, x + T / 2 - 16, top - 16 + wave);
-    g.lineTo(x + T / 2, top - 12);
-    g.fill();
-  }
-
-  // 배치 칸: 돌 받침대 + 희미한 마법진
-  function drawSlotBase(g, x, y, size, borderColor, lineWidth) {
-    const grad = g.createLinearGradient(x, y, x, y + size);
-    grad.addColorStop(0, "#6c6a72");
-    grad.addColorStop(1, "#45434c");
-    g.fillStyle = grad;
-    roundRect(g, x, y, size, size, 7);
-    g.fill();
-    g.strokeStyle = "rgba(200, 180, 255, 0.18)";
-    g.lineWidth = 1.5;
-    g.beginPath();
-    g.arc(x + size / 2, y + size / 2, size * 0.36, 0, Math.PI * 2);
-    g.stroke();
-    g.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = (Math.PI / 3) * i - Math.PI / 2;
-      const px = x + size / 2 + Math.cos(a) * size * 0.36;
-      const py = y + size / 2 + Math.sin(a) * size * 0.36;
-      if (i === 0) g.moveTo(px, py);
-      else g.lineTo(px, py);
+    for (const [dx, dy, w, h] of FLAG) {
+      g.fillStyle = "#ff4d4d";
+      g.fillRect(fx + dx * s, fy + dy * s + s / 2, w * s, h * s);
     }
-    g.closePath();
-    g.stroke();
-    g.strokeStyle = borderColor;
-    g.lineWidth = lineWidth;
-    roundRect(g, x, y, size, size, 7);
-    g.stroke();
   }
 
-  function roundRect(g, x, y, w, h, r) {
-    g.beginPath();
-    g.moveTo(x + r, y);
-    g.arcTo(x + w, y, x + w, y + h, r);
-    g.arcTo(x + w, y + h, x, y + h, r);
-    g.arcTo(x, y + h, x, y, r);
-    g.arcTo(x, y, x + w, y, r);
-    g.closePath();
+  // 배치 칸 강조 테두리 (마우스 올림 / 드래그 결과 색)
+  function drawSlotHighlight(g, x, y, size, color) {
+    const s = 4;
+    g.fillStyle = color;
+    g.fillRect(x + s, y, size - s * 2, s);
+    g.fillRect(x + s, y + size - s, size - s * 2, s);
+    g.fillRect(x, y + s, s, size - s * 2);
+    g.fillRect(x + size - s, y + s, s, size - s * 2);
   }
 
-  // ---------- 작은 도형 도우미 ----------
+  // =============================================
+  // 유닛: 12 x 14 사람 격자 + 종류/등급별 색과 장식
+  // H 머리(모자), F 얼굴, E 눈, B 몸, L 다리
+  // =============================================
 
-  function circle(g, x, y, r, fill, stroke, lw = 1) {
-    g.beginPath();
-    g.arc(x, y, r, 0, Math.PI * 2);
-    if (fill) { g.fillStyle = fill; g.fill(); }
-    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); }
-  }
+  const HUM = ["...kkkkkk...", "..kHHHHHHk..", ".kHHHHHHHHk.", ".kHHHHHHHHk.", ".kHFFFFFFHk.", ".kFFEFFEFFk.", ".kFFFFFFFFk.", "..kFFFFFFk..", "..kkBBBBkk..", ".kBBBBBBBBk.", ".kBBBBBBBBk.", "..kBBBBBBk..", "..kLLkkLLk..", "..kkk..kkk.."];
+  const SKIN = "#f6cfa6";
 
-  function poly(g, points, fill, stroke, lw = 1) {
-    g.beginPath();
-    points.forEach(([px, py], i) => (i === 0 ? g.moveTo(px, py) : g.lineTo(px, py)));
-    g.closePath();
-    if (fill) { g.fillStyle = fill; g.fill(); }
-    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); }
-  }
-
-  function line(g, x1, y1, x2, y2, color, lw) {
-    g.strokeStyle = color;
-    g.lineWidth = lw;
-    g.beginPath();
-    g.moveTo(x1, y1);
-    g.lineTo(x2, y2);
-    g.stroke();
-  }
-
-  // 사람 몸통 (로브) + 머리
-  function body(g, x, y, s, robe, skin = "#f2c9a0") {
-    poly(g, [[x - s * 0.55, y + s * 0.75], [x + s * 0.55, y + s * 0.75], [x + s * 0.28, y - s * 0.05], [x - s * 0.28, y - s * 0.05]], robe, "rgba(0,0,0,0.4)", 1);
-    circle(g, x, y - s * 0.3, s * 0.3, skin, "rgba(0,0,0,0.35)", 1);
-  }
-
-  function eyes(g, x, y, s, color = "#222", gap = 0.11, size = 0.05) {
-    circle(g, x - s * gap, y, s * size, color);
-    circle(g, x + s * gap, y, s * size, color);
-  }
-
-  // ---------- 유닛 ----------
-
-  // 유닛 종류별 캐릭터 (x, y = 중심, s = 크기 기준 반지름)
-  const UNIT_DRAWERS = {
-    archer(g, x, y, s, c) {
-      body(g, x, y, s, c);
-      poly(g, [[x - s * 0.36, y - s * 0.25], [x + s * 0.36, y - s * 0.25], [x, y - s * 0.78]], "#2f6a2f", "rgba(0,0,0,0.4)"); // 두건
-      eyes(g, x, y - s * 0.28, s);
-      g.strokeStyle = "#8a5a2a"; g.lineWidth = s * 0.1;
-      g.beginPath(); g.arc(x + s * 0.35, y + s * 0.1, s * 0.5, -Math.PI / 2.2, Math.PI / 2.2); g.stroke(); // 활
-      line(g, x + s * 0.52, y - s * 0.38, x + s * 0.52, y + s * 0.58, "#eee", 1);                     // 시위
+  // 등급별 모습: base(일반) → rare(색만 화려하게) → epic(장식 추가) → legendary(다른 모습)
+  // back: 몸 뒤에 그리는 사각형, front: 몸 앞에 그리는 사각형 [x, y, 폭, 높이, 색]
+  const UNIT_LOOKS = {
+    archer: {
+      common: { H: "#3f9e4d", B: "#5cb85c", L: "#6b4a2b", front: [[12, 5, 1, 8, "#8b5a2b"], [11, 6, 1, 6, "#f5f5f5"], [11, 4, 1, 1, "#8b5a2b"], [11, 13, 1, 1, "#8b5a2b"]] },
+      rare: { H: "#2fbf52", B: "#4fd96a", L: "#7a5230", front: [[2, 10, 8, 1, "#ffd23f"]] },
+      epic: { back: [[-1, 8, 2, 5, "#2f7a3a"], [11, 8, 2, 5, "#2f7a3a"]], front: [[9, -1, 1, 2, "#ff4d4d"], [10, -2, 1, 2, "#ff4d4d"], [10, 0, 1, 1, "#ffb3a8"]] },
+      legendary: { H: "#f2f2f2", F: SKIN, E: "#2bb5a0", B: "#2bb5a0", L: "#1e6a5e", back: [[-2, 7, 3, 7, "#bff5ee"], [11, 7, 3, 7, "#bff5ee"]],
+        front: [[2, 3, 8, 1, "#ffd23f"], [5, 2, 2, 1, "#ffd23f"], [13, 2, 1, 12, "#ffd23f"], [12, 1, 1, 2, "#ffd23f"], [12, 13, 1, 2, "#ffd23f"], [11, 3, 1, 10, "#e0fff8"], [3, 9, 6, 1, "#ffd23f"]] },
     },
-    knight(g, x, y, s, c) {
-      body(g, x, y, s, "#9aa2b0");
-      circle(g, x, y - s * 0.32, s * 0.33, "#c0c6d0", "#555", 1.5); // 투구
-      line(g, x - s * 0.2, y - s * 0.3, x + s * 0.2, y - s * 0.3, "#222", s * 0.08); // 눈구멍
-      poly(g, [[x - s * 0.75, y - s * 0.05], [x - s * 0.3, y - s * 0.05], [x - s * 0.3, y + s * 0.45], [x - s * 0.52, y + s * 0.65], [x - s * 0.75, y + s * 0.45]], "#3a5a9a", "#d8c070", 1.5); // 방패
-      line(g, x + s * 0.5, y + s * 0.5, x + s * 0.5, y - s * 0.6, "#e8e8f0", s * 0.12); // 검
-      line(g, x + s * 0.32, y + s * 0.25, x + s * 0.68, y + s * 0.25, "#a08040", s * 0.1);
+    knight: {
+      common: { H: "#b8c4d0", B: "#8fa3b8", L: "#555566", front: [[12, 3, 1, 7, "#eef3f8"], [11, 9, 3, 1, "#c9a227"], [12, 10, 1, 2, "#6b4a2b"], [-1, 8, 3, 4, "#c9a227"], [0, 9, 1, 2, "#e05050"], [2, 4, 8, 1, "#8a96a8"]] },
+      rare: { H: "#d0dceb", B: "#4f8ae0", L: "#4a5a7a", front: [[-1, 8, 3, 4, "#4aa3ff"], [0, 9, 1, 2, "#ffffff"]] },
+      epic: { back: [[-1, 7, 2, 6, "#c0392b"], [11, 7, 2, 6, "#c0392b"]], front: [[5, -2, 2, 2, "#ff4d4d"], [6, -3, 2, 1, "#ff4d4d"], [4, -1, 1, 1, "#ff4d4d"]] },
+      legendary: { H: "#ffe9a0", B: "#f4f4f4", L: "#c9a227", back: [[-3, 6, 3, 3, "#ffffff"], [12, 6, 3, 3, "#ffffff"], [-2, 9, 2, 2, "#ffffff"], [12, 9, 2, 2, "#ffffff"]],
+        front: [[2, 4, 8, 1, "#c9a227"], [5, 9, 2, 3, "#ffd23f"], [4, 10, 4, 1, "#ffd23f"], [12, -1, 2, 10, "#fffbe0"], [12, -1, 1, 10, "#ffffff"], [11, 9, 4, 1, "#ffd23f"], [12, 10, 2, 2, "#8b5a2b"], [4, -1, 4, 1, "#ffd23f"], [3, 0, 1, 1, "#ffd23f"], [8, 0, 1, 1, "#ffd23f"]] },
     },
-    buffer(g, x, y, s, c) {
-      body(g, x, y, s, c);
-      eyes(g, x, y - s * 0.28, s);
-      line(g, x + s * 0.5, y + s * 0.75, x + s * 0.5, y - s * 0.55, "#7a5a3a", s * 0.1); // 지팡이
-      const glow = 0.6 + 0.4 * Math.sin(performance.now() / 300);
-      circle(g, x + s * 0.5, y - s * 0.62, s * 0.18, "rgba(170, 255, 140, " + glow + ")", "#4a8a3a", 1);
-      line(g, x - s * 0.12, y + s * 0.32, x + s * 0.12, y + s * 0.32, "#fff", 2); // 가슴의 십자
-      line(g, x, y + s * 0.2, x, y + s * 0.45, "#fff", 2);
+    buffer: {
+      common: { H: "#f4d35e", B: "#e88bb5", L: "#7a4a6a", front: [[12, 2, 1, 11, "#8b5a2b"], [11, 0, 3, 3, "#ffd84a"], [12, 1, 1, 1, "#ffffff"]] },
+      rare: { H: "#ffe066", B: "#ff6fb5", L: "#8a3a6a", front: [[11, 0, 3, 3, "#7dff9a"], [12, 1, 1, 1, "#ffffff"], [5, 9, 2, 2, "#ffffff"]] },
+      epic: { back: [[-1, 8, 2, 5, "#ffd6f0"], [11, 8, 2, 5, "#ffd6f0"]], front: [[2, 0, 1, 1, "#ff9ac1"], [5, -1, 2, 1, "#ffffff"], [9, 0, 1, 1, "#ff9ac1"], [3, 0, 2, 1, "#5cb85c"], [7, 0, 2, 1, "#5cb85c"]] },
+      legendary: { H: "#ffffff", B: "#7a5cff", L: "#4a3a9a", back: [[-1, 9, 2, 5, "#5a3fd0"], [11, 9, 2, 5, "#5a3fd0"]],
+        front: [[3, 7, 6, 3, "#ffffff"], [4, 10, 4, 1, "#ffffff"], [12, -2, 1, 16, "#c9a227"], [11, -4, 3, 3, "#9fffe0"], [12, -3, 1, 1, "#ffffff"], [2, 1, 8, 1, "#ffd23f"]] },
     },
-    lightning(g, x, y, s, c) {
-      body(g, x, y, s, "#4a3a8a");
-      poly(g, [[x - s * 0.42, y - s * 0.38], [x + s * 0.42, y - s * 0.38], [x + s * 0.1, y - s * 1.0]], c, "rgba(0,0,0,0.5)", 1); // 마법사 모자
-      eyes(g, x, y - s * 0.22, s);
-      poly(g, [[x + s * 0.55, y - s * 0.6], [x + s * 0.35, y - s * 0.05], [x + s * 0.55, y - s * 0.05], [x + s * 0.35, y + s * 0.55], [x + s * 0.8, y - s * 0.15], [x + s * 0.6, y - s * 0.15], [x + s * 0.8, y - s * 0.6]], "#ffe94a", "#a08000", 1); // 번개
+    lightning: {
+      common: { H: "#5a4fcf", B: "#6d5ce8", L: "#3a2f8f", back: [[4, -2, 4, 2, "k"], [5, -3, 2, 1, "k"]], front: [[5, -2, 2, 2, "#5a4fcf"], [12, 3, 1, 10, "#6b4a2b"], [11, 1, 3, 3, "#ffe066"]] },
+      rare: { H: "#4a6cff", B: "#5a8cff", L: "#2f4fbf", front: [[5, -2, 2, 2, "#4a6cff"], [11, 1, 3, 3, "#fff36a"], [12, 2, 1, 1, "#ffffff"]] },
+      epic: { back: [[-1, 8, 2, 5, "#2c2c74"], [11, 8, 2, 5, "#2c2c74"]], front: [[3, 2, 1, 1, "#ffe066"], [8, 1, 1, 1, "#ffe066"], [6, -3, 1, 1, "#ffe066"]] },
+      legendary: { H: "#ffe066", E: "#4aa3ff", B: "#2a2a5a", L: "#1a1a3a", back: [[1, -2, 1, 3, "#ffe066"], [4, -3, 1, 4, "#ffe066"], [7, -3, 1, 4, "#ffe066"], [10, -2, 1, 3, "#ffe066"], [-1, 8, 2, 6, "#ffe066"], [11, 8, 2, 6, "#ffe066"]],
+        front: [[5, 9, 2, 1, "#ffe066"], [4, 10, 2, 1, "#ffe066"], [12, 0, 2, 3, "#fff36a"], [13, 3, 1, 2, "#fff36a"], [12, 5, 2, 2, "#fff36a"], [12, 7, 1, 6, "#c9a227"]] },
     },
-    sniper(g, x, y, s, c) {
-      body(g, x, y, s, c);
-      poly(g, [[x - s * 0.38, y - s * 0.15], [x + s * 0.38, y - s * 0.15], [x + s * 0.3, y - s * 0.62], [x - s * 0.3, y - s * 0.62]], "#4a3a28", "rgba(0,0,0,0.5)"); // 두건
-      circle(g, x, y - s * 0.28, s * 0.2, "#f2c9a0");
-      circle(g, x + s * 0.09, y - s * 0.3, s * 0.07, "#c03030"); // 조준하는 눈
-      line(g, x - s * 0.5, y + s * 0.4, x + s * 0.85, y - s * 0.35, "#2a2a2a", s * 0.12); // 총
-      line(g, x + s * 0.1, y + s * 0.05, x + s * 0.35, y - s * 0.08, "#555", s * 0.18); // 조준경
+    sniper: {
+      common: { H: "#4a5a3a", B: "#6b7a4a", L: "#3a3a2a", front: [[7, 9, 8, 1, "#555555"], [14, 8, 1, 1, "#555555"], [7, 10, 2, 1, "#6b4a2b"]] },
+      rare: { H: "#3a6a3a", B: "#5a8a4a", L: "#2a3a2a", front: [[10, 8, 2, 1, "#4aa3ff"]] },
+      epic: { back: [[-1, 8, 2, 5, "#2a3a2a"], [11, 8, 2, 5, "#2a3a2a"]], front: [[1, 4, 10, 1, "#ff4d4d"], [0, 5, 1, 2, "#ff4d4d"]] },
+      legendary: { H: "#8b5a2b", E: "#ffd23f", B: "#6b4a2b", L: "#3a2a1a", back: [[-2, 7, 3, 6, "#f2e6c9"], [11, 7, 3, 6, "#f2e6c9"]],
+        front: [[1, -1, 1, 3, "#f2e6c9"], [10, -1, 1, 3, "#f2e6c9"], [0, 0, 1, 2, "#c9a227"], [11, 0, 1, 2, "#c9a227"], [5, 9, 11, 1, "#c9a227"], [15, 8, 1, 1, "#c9a227"], [10, 8, 3, 1, "#ff4d4d"], [5, 10, 2, 1, "#8b5a2b"]] },
     },
-    bomber(g, x, y, s, c) {
-      body(g, x, y, s, c);
-      circle(g, x, y - s * 0.32, s * 0.31, null, "#3a2a1a", s * 0.08); // 고글 끈
-      circle(g, x - s * 0.12, y - s * 0.3, s * 0.09, "#9ad0ff", "#333", 1);
-      circle(g, x + s * 0.12, y - s * 0.3, s * 0.09, "#9ad0ff", "#333", 1);
-      circle(g, x + s * 0.5, y + s * 0.25, s * 0.3, "#222", "#000", 1); // 폭탄
-      line(g, x + s * 0.6, y - s * 0.02, x + s * 0.72, y - s * 0.2, "#c8a060", 2);
-      const spark = Math.sin(performance.now() / 80) > 0 ? "#ffd84a" : "#ff6a1f";
-      circle(g, x + s * 0.74, y - s * 0.24, s * 0.09, spark);
+    bomber: {
+      common: { H: "#d9534f", B: "#c47a3a", L: "#5a3a1a", front: [[11, 9, 3, 3, "#333333"], [12, 8, 1, 1, "#888888"], [13, 7, 1, 1, "#ffb347"]] },
+      rare: { H: "#ff5a3a", B: "#e08a3a", L: "#6a3a1a", front: [[3, 4, 2, 1, "#6fc3ff"], [7, 4, 2, 1, "#6fc3ff"]] },
+      epic: { back: [[-1, 8, 2, 5, "#8a3a1a"], [11, 8, 2, 5, "#8a3a1a"]], front: [[2, 9, 1, 1, "#333333"], [4, 10, 1, 1, "#333333"], [6, 11, 1, 1, "#333333"], [3, -1, 6, 1, "#5d6878"], [2, 0, 1, 1, "#5d6878"], [9, 0, 1, 1, "#5d6878"]] },
+      legendary: { H: "#ff7a1f", E: "#ffe066", B: "#a02020", L: "#5a1010", back: [[3, -2, 1, 3, "#ffb347"], [5, -3, 2, 4, "#ffe066"], [8, -2, 1, 3, "#ffb347"], [-1, 8, 2, 6, "#ff7a1f"], [11, 8, 2, 6, "#ff7a1f"]],
+        front: [[11, 6, 4, 4, "#ff7a1f"], [12, 7, 2, 2, "#ffe066"], [12, 5, 1, 1, "#ffb347"], [2, 9, 8, 1, "#ffb347"]] },
     },
-    ice(g, x, y, s, c) {
-      body(g, x, y, s, "#3a7aa8");
-      poly(g, [[x - s * 0.36, y - s * 0.3], [x + s * 0.36, y - s * 0.3], [x, y - s * 0.82]], "#d8f4ff", "rgba(0,0,0,0.35)"); // 흰 두건
-      eyes(g, x, y - s * 0.25, s, "#1a4a7a");
-      const fy = Math.sin(performance.now() / 400) * s * 0.08;
-      poly(g, [[x + s * 0.6, y - s * 0.55 + fy], [x + s * 0.82, y - s * 0.2 + fy], [x + s * 0.6, y + s * 0.15 + fy], [x + s * 0.38, y - s * 0.2 + fy]], c, "#fff", 1.5); // 얼음 결정
-    },
-
-    // ----- 신화 -----
-    askal(g, x, y, s, c) {
-      poly(g, [[x - s * 0.2, y - s * 0.1], [x - s * 0.95, y - s * 0.6], [x - s * 0.7, y + s * 0.2]], "#7a1a1a", "#300", 1); // 날개
-      poly(g, [[x + s * 0.2, y - s * 0.1], [x + s * 0.95, y - s * 0.6], [x + s * 0.7, y + s * 0.2]], "#7a1a1a", "#300", 1);
-      body(g, x, y, s, c);
-      circle(g, x, y - s * 0.32, s * 0.32, "#d0a040", "#604010", 1.5); // 황금 투구
-      poly(g, [[x - s * 0.25, y - s * 0.55], [x - s * 0.4, y - s * 0.9], [x - s * 0.12, y - s * 0.6]], "#f0e0c0"); // 뿔
-      poly(g, [[x + s * 0.25, y - s * 0.55], [x + s * 0.4, y - s * 0.9], [x + s * 0.12, y - s * 0.6]], "#f0e0c0");
-      line(g, x - s * 0.15, y - s * 0.3, x + s * 0.15, y - s * 0.3, "#300", s * 0.08);
-      line(g, x + s * 0.55, y + s * 0.75, x + s * 0.55, y - s * 0.85, "#c0c0c8", s * 0.1); // 창
-      poly(g, [[x + s * 0.55, y - s * 1.0], [x + s * 0.45, y - s * 0.75], [x + s * 0.65, y - s * 0.75]], "#f0f0f0");
-    },
-    chronoa(g, x, y, s, c) {
-      body(g, x, y, s, c);
-      poly(g, [[x - s * 0.5, y - s * 0.4], [x + s * 0.5, y - s * 0.4], [x - s * 0.05, y - s * 1.05]], "#2a1a4a", "#b89bff", 1.5); // 마녀 모자
-      eyes(g, x, y - s * 0.25, s, "#6a3aff");
-      // 모래시계
-      const hx = x + s * 0.58, hy = y + s * 0.05;
-      poly(g, [[hx - s * 0.18, hy - s * 0.3], [hx + s * 0.18, hy - s * 0.3], [hx, hy], [hx + s * 0.18, hy + s * 0.3], [hx - s * 0.18, hy + s * 0.3], [hx, hy]], "rgba(230, 220, 255, 0.85)", "#d0a040", 1.5);
-      poly(g, [[hx - s * 0.1, hy + s * 0.25], [hx + s * 0.1, hy + s * 0.25], [hx, hy + s * 0.08]], "#e8c060");
-    },
-    leonhart(g, x, y, s, c) {
-      line(g, x - s * 0.55, y + s * 0.7, x + s * 0.45, y - s * 0.95, "#e8eef8", s * 0.2); // 거대한 검 (뒤)
-      line(g, x - s * 0.62, y + s * 0.35, x - s * 0.3, y + s * 0.55, "#d0a040", s * 0.12);
-      body(g, x, y, s, c);
-      circle(g, x, y - s * 0.3, s * 0.3, "#f2c9a0", "rgba(0,0,0,0.35)", 1);
-      poly(g, [[x - s * 0.3, y - s * 0.38], [x + s * 0.3, y - s * 0.38], [x + s * 0.2, y - s * 0.6], [x - s * 0.2, y - s * 0.6]], "#e8e0c8"); // 은발
-      eyes(g, x, y - s * 0.28, s, "#3a5aaa");
-      poly(g, [[x - s * 0.45, y + s * 0.05], [x + s * 0.45, y + s * 0.05], [x + s * 0.35, y + s * 0.3], [x - s * 0.35, y + s * 0.3]], "#a0a8b8"); // 갑옷
-    },
-    seraphina(g, x, y, s, c) {
-      const flap = Math.sin(performance.now() / 350) * s * 0.08;
-      poly(g, [[x - s * 0.15, y], [x - s * 0.95, y - s * 0.55 - flap], [x - s * 0.8, y + s * 0.35]], "rgba(255, 255, 255, 0.9)", "#d8c070", 1); // 날개
-      poly(g, [[x + s * 0.15, y], [x + s * 0.95, y - s * 0.55 - flap], [x + s * 0.8, y + s * 0.35]], "rgba(255, 255, 255, 0.9)", "#d8c070", 1);
-      body(g, x, y, s, "#fffbe8");
-      poly(g, [[x - s * 0.32, y - s * 0.25], [x + s * 0.32, y - s * 0.25], [x + s * 0.4, y + s * 0.2], [x - s * 0.4, y + s * 0.2]], c); // 금발
-      circle(g, x, y - s * 0.3, s * 0.26, "#f8dcc0");
-      eyes(g, x, y - s * 0.3, s, "#3a6aaa");
-      g.strokeStyle = "#ffe56a"; g.lineWidth = 2.5; // 후광
-      g.beginPath(); g.ellipse(x, y - s * 0.72, s * 0.3, s * 0.09, 0, 0, Math.PI * 2); g.stroke();
-    },
-    nox(g, x, y, s, c) {
-      const pulse = 0.35 + 0.2 * Math.sin(performance.now() / 250);
-      circle(g, x, y, s * 0.95, "rgba(120, 40, 180, " + pulse + ")"); // 어둠의 기운
-      poly(g, [[x - s * 0.6, y + s * 0.78], [x + s * 0.6, y + s * 0.78], [x + s * 0.35, y - s * 0.3], [x, y - s * 0.85], [x - s * 0.35, y - s * 0.3]], c, "#7a3aaa", 1.5); // 두건 망토
-      circle(g, x, y - s * 0.25, s * 0.24, "#08040c");
-      circle(g, x - s * 0.1, y - s * 0.27, s * 0.06, "#e070ff");
-      circle(g, x + s * 0.1, y - s * 0.27, s * 0.06, "#e070ff");
+    ice: {
+      common: { H: "#a8e0ff", B: "#5bb8f0", L: "#2f6f9f", front: [[12, 3, 1, 10, "#9fd8ff"], [11, 1, 3, 2, "#e0f6ff"], [12, 0, 1, 1, "#ffffff"]] },
+      rare: { H: "#d6f2ff", B: "#3fa0ff", L: "#1f5f9f", front: [[5, 9, 2, 2, "#e0f6ff"]] },
+      epic: { back: [[-1, 8, 2, 5, "#bfe8ff"], [11, 8, 2, 5, "#bfe8ff"]], front: [[3, 0, 1, 1, "#ffffff"], [5, -1, 2, 1, "#ffffff"], [8, 0, 1, 1, "#ffffff"]] },
+      legendary: { H: "#ffffff", E: "#2f8fd8", B: "#7ad0ff", L: "#3a8fd8", back: [[0, 4, 2, 8, "#ffffff"], [10, 4, 2, 8, "#ffffff"], [-1, 10, 2, 4, "#bfe8ff"], [11, 10, 2, 4, "#bfe8ff"]],
+        front: [[3, -1, 1, 2, "#9fe8ff"], [5, -2, 2, 3, "#9fe8ff"], [8, -1, 1, 2, "#9fe8ff"], [6, -2, 1, 1, "#ffffff"], [12, 2, 1, 12, "#e0f6ff"], [11, -1, 3, 3, "#9fe8ff"], [12, 0, 1, 1, "#ffffff"], [2, 11, 8, 1, "#ffffff"]] },
     },
   };
 
-  // 유닛 그리기: 받침 원 + 캐릭터 + 등급 색 테두리 + 이름 첫 글자 배지
-  function drawUnit(g, unit, data, gradeColor, x, y, radius) {
+  // 신화 5종 (참고 파일의 모습)
+  const MYTHIC_LOOKS = {
+    askal: { H: "#c0392b", B: "#a93226", L: "#5a1a14", aura: "#ff7a3a", back: [[-3, 6, 3, 4, "#e8553a"], [12, 6, 3, 4, "#e8553a"], [-4, 7, 1, 2, "#ff9a6b"], [15, 7, 1, 2, "#ff9a6b"]], front: [[2, -2, 1, 2, "#f2e6c9"], [9, -2, 1, 2, "#f2e6c9"], [13, -1, 1, 14, "#c9a227"], [12, -2, 3, 2, "#e8eef5"], [13, -3, 1, 1, "#e8eef5"]] },
+    chronoa: { H: "#2c2c54", B: "#6c5ce7", L: "#2c2c54", aura: "#b8a6ff", back: [], front: [[4, -3, 4, 2, "#2c2c54"], [5, -4, 2, 1, "#2c2c54"], [6, -5, 1, 1, "#2c2c54"], [1, -1, 10, 1, "#2c2c54"], [12, 4, 1, 9, "#c9a227"], [11, 1, 3, 3, "#fff4c2"], [12, 2, 1, 1, "#2c2c54"]] },
+    leonhart: { H: "#e8eef5", B: "#2f5fa8", L: "#1e3a66", aura: "#9fe3ff", back: [], front: [[12, -3, 2, 14, "#e8f4ff"], [12, -3, 1, 14, "#ffffff"], [10, 10, 6, 1, "#c9a227"], [12, 11, 2, 2, "#6b4a2b"]] },
+    seraphina: { H: "#ffd84a", B: "#ffffff", L: "#e8d7a8", aura: "#fff1a8", back: [[-3, 5, 3, 6, "#ffffff"], [12, 5, 3, 6, "#ffffff"], [-4, 6, 1, 4, "#e8eef5"], [15, 6, 1, 4, "#e8eef5"]], front: [[3, -3, 6, 1, "#ffe066"], [2, -2, 1, 1, "#ffe066"], [9, -2, 1, 1, "#ffe066"], [4, 10, 4, 1, "#ffd84a"]] },
+    nox: { H: "#1e1428", F: "#3a2a4a", E: "#d9a6ff", B: "#2b1d3a", L: "#120c1a", aura: "#c77dff", back: [[-2, 8, 2, 5, "#2b1d3a"], [12, 8, 2, 5, "#2b1d3a"]], front: [[12, 7, 3, 3, "#120c1a"], [13, 8, 1, 1, "#c77dff"]] },
+  };
+
+  // 등급 순서대로 모습을 합친다 (영웅은 희귀 + 장식, 전설은 따로)
+  function getUnitLook(type, grade) {
+    if (grade === "mythic") return MYTHIC_LOOKS[type];
+    const set = UNIT_LOOKS[type];
+    if (grade === "legendary") return set.legendary;
+    const look = Object.assign({}, set.common);
+    look.back = [...(set.common.back || [])];
+    look.front = [...(set.common.front || [])];
+    const layers = grade === "rare" ? [set.rare] : grade === "epic" ? [set.rare, set.epic] : [];
+    for (const layer of layers) {
+      for (const k of ["H", "F", "E", "B", "L"]) if (layer[k]) look[k] = layer[k];
+      look.back.push(...(layer.back || []));
+      look.front.push(...(layer.front || []));
+    }
+    return look;
+  }
+
+  // 유닛 그림 캐시: 24 x 24 Canvas, 사람 격자는 (6, 7)에서 시작 (장식이 위/옆으로 나갈 자리)
+  const UNIT_BOX = 24;
+  const UNIT_OX = 6;
+  const UNIT_OY = 7;
+  const unitCache = {};
+
+  function getUnitSprite(type, grade) {
+    const key = type + "|" + grade;
+    if (unitCache[key]) return unitCache[key];
+    const look = getUnitLook(type, grade);
+    const { c, g } = makeCanvas(UNIT_BOX, UNIT_BOX);
+    if (look) {
+      drawRects(g, look.back || [], UNIT_OX, UNIT_OY, 1);
+      drawGrid(g, HUM, { k: INK, H: look.H, F: look.F || SKIN, E: look.E || INK, B: look.B, L: look.L }, UNIT_OX, UNIT_OY, 1);
+      drawRects(g, look.front || [], UNIT_OX, UNIT_OY, 1);
+    }
+    unitCache[key] = c;
+    return c;
+  }
+
+  // 오라 캐시 (색별 픽셀 원)
+  const auraCache = {};
+  function getAura(color) {
+    if (auraCache[color]) return auraCache[color];
+    const { c, g } = makeCanvas(25, 25);
+    g.globalAlpha = 0.35;
+    pixelDisc(g, 12, 12, 12, color);
+    g.globalAlpha = 0.45;
+    pixelDisc(g, 12, 12, 9, color);
+    auraCache[color] = c;
+    return c;
+  }
+
+  // 위로 올라가는 빛 알갱이 (상태 없이 시간으로 계산)
+  function drawRisingMotes(g, x, feetY, s, color, now, seed, count) {
+    g.fillStyle = color;
+    for (let i = 0; i < count; i++) {
+      const p = ((now / 1400 + i / count + seed * 0.37) % 1 + 1) % 1;
+      const ox = Math.sin(seed * 7.1 + i * 2.3) * 7 * s;
+      const sway = Math.sin(now / 300 + i) * s;
+      g.globalAlpha = 1 - p;
+      const size = p < 0.5 ? s : Math.max(1, s / 2);
+      g.fillRect(Math.round(x + ox + sway), Math.round(feetY - p * 22 * s), size, size);
+    }
+    g.globalAlpha = 1;
+  }
+
+  // 유닛 그리기
+  // x: 가운데, feetY: 발밑, s: 확대 배수(1명 3, 2명 2)
+  // pose: { hop: 위로 뜨는 픽셀, lean: 앞으로 기울기(라디안), gray: 회색 }
+  function drawUnit(g, unit, gradeColor, x, feetY, s, now, pose = {}, seed = 0) {
     const isMythic = unit.grade === "mythic";
-    // 받침 (등급 색이 은은하게)
-    const grad = g.createRadialGradient(x, y - radius * 0.3, radius * 0.2, x, y, radius);
-    grad.addColorStop(0, "rgba(40, 36, 52, 0.95)");
-    grad.addColorStop(1, "rgba(20, 18, 28, 0.95)");
-    circle(g, x, y, radius, grad);
+    const look = getUnitLook(unit.type, unit.grade);
+    const bob = Math.round(Math.sin(now / 330 + seed * 1.7)) * (s >= 3 ? 1 : 0);
+
+    // 그림자
+    g.fillStyle = "rgba(42, 29, 46, 0.22)";
+    g.fillRect(Math.round(x - 5 * s), Math.round(feetY - s), 10 * s, 2 * s);
+
+    // 전설: 은은한 등급 색 오라, 신화: 고유 색 오라 + 빛 알갱이
     if (unit.grade === "legendary" || isMythic) {
-      circle(g, x, y, radius, null, "rgba(255, 255, 255, " + (0.25 + 0.2 * Math.sin(performance.now() / 200)) + ")", 6);
+      const auraColor = isMythic ? look.aura : gradeColor;
+      const pulse = 0.55 + 0.35 * Math.sin(now / 260 + seed);
+      const size = (isMythic ? 25 : 21) * s;
+      g.globalAlpha = pulse * (isMythic ? 1 : 0.8);
+      g.drawImage(getAura(auraColor), Math.round(x - size / 2), Math.round(feetY - 8 * s - size / 2), size, size);
+      g.globalAlpha = 1;
+      if (isMythic) drawRisingMotes(g, x, feetY, s, auraColor, now, seed, 5);
     }
 
-    // 캐릭터 (테두리 안에 들어가도록 클리핑)
+    // 크로노아: 빙글 도는 시계 테두리
+    if (isMythic && unit.type === "chronoa") {
+      g.save();
+      g.translate(x, feetY - 8 * s);
+      g.rotate(now / 1000);
+      g.strokeStyle = "rgba(255, 244, 194, 0.8)";
+      g.lineWidth = s;
+      g.strokeRect(-11 * s, -11 * s, 22 * s, 22 * s);
+      g.restore();
+    }
+
+    // 몸 (PNG가 있으면 그 그림)
+    const hop = (pose.hop || 0) * s;
+    const img = images[unit.type];
     g.save();
-    g.beginPath();
-    g.arc(x, y, radius - 1, 0, Math.PI * 2);
-    g.clip();
-    const drawer = UNIT_DRAWERS[unit.type];
-    if (drawer) drawer(g, x, y + radius * 0.08, radius * 0.82, data.color);
+    g.translate(Math.round(x), Math.round(feetY - hop + bob * s * 0.34));
+    if (pose.lean) g.rotate(pose.lean);
+    if (pose.gray) g.filter = "grayscale(1) brightness(0.9)";
+    if (img) {
+      drawImageAt(g, img, 0, 0, 16 * s);
+    } else {
+      // 격자 가운데(6)를 x에, 발밑(14번째 줄)을 feetY에 맞춘다
+      g.drawImage(getUnitSprite(unit.type, unit.grade), -(UNIT_OX + 6) * s, -(UNIT_OY + 14) * s, UNIT_BOX * s, UNIT_BOX * s);
+    }
     g.restore();
 
-    // 등급 테두리
-    circle(g, x, y, radius, null, gradeColor, isMythic ? 4 : 3);
-
-    // 이름 첫 글자 배지 (오른쪽 아래)
-    const br = Math.max(6, radius * 0.38);
-    const bx = x + radius * 0.72;
-    const by = y + radius * 0.72;
-    circle(g, bx, by, br, "#1a1410", gradeColor, 1.5);
-    g.font = "bold " + Math.round(br * 1.25) + "px sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillStyle = "#fff";
-    g.fillText(data.symbol, bx, by + 1);
+    // 발밑 등급 색 줄
+    g.fillStyle = INK;
+    g.fillRect(Math.round(x - 5 * s), Math.round(feetY + s * 0.5), 10 * s, s + 2);
+    g.fillStyle = gradeColor;
+    g.fillRect(Math.round(x - 5 * s) + 1, Math.round(feetY + s * 0.5) + 1, 10 * s - 2, s);
   }
 
-  // ---------- 몬스터 ----------
+  // =============================================
+  // 몬스터: 슬라임 계열 (색, 크기, 투구/왕관으로 구분)
+  // =============================================
 
-  const MONSTER_DRAWERS = {
-    // 일반: 초록 고블린
-    normal(g, x, y, r) {
-      poly(g, [[x - r * 0.7, y - r * 0.2], [x - r * 1.25, y - r * 0.55], [x - r * 0.6, y + r * 0.1]], "#5aa04a"); // 귀
-      poly(g, [[x + r * 0.7, y - r * 0.2], [x + r * 1.25, y - r * 0.55], [x + r * 0.6, y + r * 0.1]], "#5aa04a");
-      circle(g, x, y, r, "#6dbb5a", "#2a4a20", 1.5);
-      eyes(g, x, y - r * 0.15, r, "#ffe94a", 0.32, 0.17);
-      eyes(g, x, y - r * 0.15, r, "#111", 0.32, 0.08);
-      line(g, x - r * 0.3, y + r * 0.4, x + r * 0.3, y + r * 0.4, "#2a4a20", 1.5);
-    },
-    // 빠른: 작은 노란 늑대
-    fast(g, x, y, r, now) {
-      for (let i = 0; i < 3; i++) line(g, x - r * (1.3 + i * 0.25), y - r * 0.4 + i * r * 0.4, x - r * 0.9, y - r * 0.4 + i * r * 0.4, "rgba(255, 230, 120, 0.6)", 1.5); // 속도선
-      poly(g, [[x - r * 0.5, y - r * 0.5], [x - r * 0.3, y - r * 1.2], [x, y - r * 0.6]], "#e8b830");
-      poly(g, [[x + r * 0.5, y - r * 0.5], [x + r * 0.3, y - r * 1.2], [x, y - r * 0.6]], "#e8b830");
-      g.fillStyle = "#ffd84a";
-      g.beginPath(); g.ellipse(x, y, r * 1.15, r * 0.85, 0, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = "#8a6a10"; g.lineWidth = 1.5; g.stroke();
-      eyes(g, x + r * 0.2, y - r * 0.15, r, "#c02020", 0.28, 0.13);
-      poly(g, [[x + r * 0.9, y + r * 0.05], [x + r * 1.35, y + r * 0.15], [x + r * 0.9, y + r * 0.35]], "#ffd84a", "#8a6a10", 1); // 주둥이
-    },
-    // 방어형: 회색 돌 골렘
-    tank(g, x, y, r) {
-      g.fillStyle = "#8f8f96";
-      roundRect(g, x - r * 0.95, y - r * 0.95, r * 1.9, r * 1.9, r * 0.35);
-      g.fill();
-      g.strokeStyle = "#3a3a40"; g.lineWidth = 2; g.stroke();
-      g.fillStyle = "#6e6e76";
-      roundRect(g, x - r * 0.95, y + r * 0.15, r * 1.9, r * 0.35, 3); g.fill(); // 갑옷 띠
-      line(g, x - r * 0.4, y - r * 0.8, x - r * 0.15, y - r * 0.35, "#4a4a50", 1.5); // 금
-      line(g, x + r * 0.5, y + r * 0.55, x + r * 0.25, y + r * 0.85, "#4a4a50", 1.5);
-      eyes(g, x, y - r * 0.3, r, "#5ad8ff", 0.35, 0.13);
-    },
-    // 엘리트: 보라 악마 (뿔)
-    elite(g, x, y, r) {
-      poly(g, [[x - r * 0.45, y - r * 0.7], [x - r * 0.75, y - r * 1.45], [x - r * 0.15, y - r * 0.9]], "#e8d8c0", "#3a2a1a", 1);
-      poly(g, [[x + r * 0.45, y - r * 0.7], [x + r * 0.75, y - r * 1.45], [x + r * 0.15, y - r * 0.9]], "#e8d8c0", "#3a2a1a", 1);
-      poly(g, [[x, y - r * 1.15], [x + r * 1.15, y], [x, y + r * 1.15], [x - r * 1.15, y]], "#a04dff", "#ffd76a", 2.5);
-      eyes(g, x, y - r * 0.15, r, "#ff3030", 0.32, 0.14);
-      poly(g, [[x - r * 0.35, y + r * 0.35], [x + r * 0.35, y + r * 0.35], [x, y + r * 0.6]], "#2a0a3a");
-    },
+  const SLIME = ["............", "....kkkk....", "..kkMMMMkk..", ".kMMmMMMMMk.", ".kMMMMMMMMk.", "kMMwkMMwkMMk", "kMMkkMMkkMMk", "kMMMMMMMMMMk", ".kMMMMMMMMk.", "..kkkkkkkk.."];
 
-    // ----- 보스 -----
-    goblinChief(g, x, y, r) {
-      MONSTER_DRAWERS.normal(g, x, y, r);
-      poly(g, [[x - r * 0.55, y - r * 0.7], [x - r * 0.55, y - r * 1.25], [x - r * 0.27, y - r * 0.95], [x, y - r * 1.35], [x + r * 0.27, y - r * 0.95], [x + r * 0.55, y - r * 1.25], [x + r * 0.55, y - r * 0.7]], "#ffd040", "#8a6010", 1.5); // 왕관
-      line(g, x + r * 0.8, y + r * 0.8, x + r * 1.15, y - r * 0.2, "#6a4a2a", r * 0.2); // 몽둥이
-      circle(g, x + r * 1.18, y - r * 0.3, r * 0.25, "#7a5a3a", "#3a2a1a", 1.5);
-    },
-    iceGiant(g, x, y, r) {
-      circle(g, x, y, r, "#a8e4ff", "#3a7aa8", 2);
-      for (let i = -2; i <= 2; i++) {
-        const bx = x + i * r * 0.38;
-        poly(g, [[bx - r * 0.15, y - r * 0.8], [bx, y - r * (1.3 + (i % 2 === 0 ? 0.25 : 0))], [bx + r * 0.15, y - r * 0.8]], "#e8f8ff", "#5ab0e0", 1); // 얼음 가시
-      }
-      eyes(g, x, y - r * 0.2, r, "#1a3a8a", 0.3, 0.12);
-      poly(g, [[x - r * 0.5, y + r * 0.15], [x + r * 0.5, y + r * 0.15], [x, y + r * 0.95]], "#f8fcff", "#a8d0e8", 1); // 수염
-    },
-    lich(g, x, y, r, now) {
-      const glow = 0.5 + 0.5 * Math.sin(now / 200);
-      poly(g, [[x - r * 1.1, y + r * 1.0], [x + r * 1.1, y + r * 1.0], [x + r * 0.55, y - r * 0.4], [x - r * 0.55, y - r * 0.4]], "#4a2a6a", "#2a0a3a", 2); // 로브
-      circle(g, x, y - r * 0.45, r * 0.55, "#efe8d8", "#6a6050", 1.5); // 해골
-      circle(g, x - r * 0.2, y - r * 0.5, r * 0.13, "rgba(120, 255, 160, " + glow + ")");
-      circle(g, x + r * 0.2, y - r * 0.5, r * 0.13, "rgba(120, 255, 160, " + glow + ")");
-      line(g, x - r * 0.2, y - r * 0.15, x + r * 0.2, y - r * 0.15, "#6a6050", 1.5);
-      poly(g, [[x - r * 0.45, y - r * 0.85], [x - r * 0.3, y - r * 1.2], [x, y - r * 0.95], [x + r * 0.3, y - r * 1.2], [x + r * 0.45, y - r * 0.85]], "#8a6aaa", "#3a1a5a", 1); // 왕관
-    },
-    dragon(g, x, y, r, now) {
-      const flap = Math.sin(now / 180) * r * 0.3;
-      poly(g, [[x - r * 0.3, y - r * 0.2], [x - r * 1.6, y - r * 1.0 - flap], [x - r * 1.3, y + r * 0.1], [x - r * 1.5, y + r * 0.5 - flap * 0.5]], "#8a1a1a", "#3a0a0a", 1.5); // 날개
-      poly(g, [[x + r * 0.3, y - r * 0.2], [x + r * 1.6, y - r * 1.0 - flap], [x + r * 1.3, y + r * 0.1], [x + r * 1.5, y + r * 0.5 - flap * 0.5]], "#8a1a1a", "#3a0a0a", 1.5);
-      circle(g, x, y, r, "#c0392b", "#4a0a0a", 2);
-      g.fillStyle = "#e8b070";
-      g.beginPath(); g.ellipse(x, y + r * 0.3, r * 0.5, r * 0.55, 0, 0, Math.PI * 2); g.fill(); // 배
-      poly(g, [[x - r * 0.4, y - r * 0.75], [x - r * 0.65, y - r * 1.35], [x - r * 0.15, y - r * 0.9]], "#f0e0c0");
-      poly(g, [[x + r * 0.4, y - r * 0.75], [x + r * 0.65, y - r * 1.35], [x + r * 0.15, y - r * 0.9]], "#f0e0c0");
-      eyes(g, x, y - r * 0.3, r, "#ffd030", 0.3, 0.13);
-      eyes(g, x, y - r * 0.3, r, "#200", 0.3, 0.05);
-    },
+  // s: 확대 배수, extra: 격자 위에 덧그리는 사각형
+  const MONSTER_LOOKS = {
+    normal: { s: 3, M: "#6ccf5a", m: "#c4f5b0", extra: [] },
+    fast: { s: 2, M: "#ff7a6b", m: "#ffc8c0", extra: [[1, 2, 1, 2, "k"], [10, 2, 1, 2, "k"], [0, 1, 2, 1, "k"], [10, 1, 2, 1, "k"]] },
+    tank: { s: 3, M: "#8a96a8", m: "#c3ccd8", extra: [[2, 0, 8, 3, "k"], [3, 1, 6, 2, "#5d6878"], [5, -1, 2, 2, "k"], [5, 0, 2, 1, "#5d6878"], [3, 1, 2, 1, "#8a96a8"]] },
+    elite: { s: 4, M: "#a04dff", m: "#d6b3ff", extra: [[2, -1, 8, 3, "k"], [3, 0, 6, 2, "#ffd23f"], [3, -2, 1, 2, "#ffd23f"], [6, -2, 1, 2, "#ffd23f"], [8, -2, 1, 2, "#ffd23f"], [5, 0, 1, 1, "#ff4d4d"], [1, 4, 1, 1, "#ff4d4d"]] },
   };
 
-  // 몬스터 그리기 (조금씩 위아래로 통통 튐)
-  function drawMonster(g, m, data, x, y, r, now) {
-    const bob = Math.sin(now / 180 + m.progress * 3) * r * 0.08;
-    const drawer = MONSTER_DRAWERS[m.type] || MONSTER_DRAWERS.normal;
+  // 보스 4종 (16 x 16, 참고 파일의 그림)
+  const BOSS_LOOKS = {
+    goblinChief: { s: 4, rows: [".....Y.YY.Y.....", ".....YYRYYY.....", "....kkkkkkkk....", "kk.kGGGGGGGGk.kk", "kGkGGGGGGGGGGkGk", ".kGGGwkGGwkGGGk.", "..kGGGGGGGGGGk..", "..kGGwGwwGwGGk..", "...kGGGGGGGGk...", "..kkBBBBBBBBkk..", ".kGkBBBbbBBBkGk.", ".kGkBBBBBBBBkGk.", "..kkBBBBBBBBkk..", "...kBBBkkBBBk...", "...kLLk..kLLk...", "...kkk....kkk..."], pal: { Y: "#ffd23f", R: "#ff4d4d", G: "#7fbf3a", w: "#ffffff", B: "#8a5a2b", b: "#c9a227", L: "#5a3a1a" } },
+    iceGiant: { s: 4, rows: ["...W...W...W....", "..kWk.kWk.kWk...", ".kIIIkIIIkIIIk..", ".kIIIIIIIIIIIk..", ".kIIcwIIIcwIIk..", ".kIIIIIIIIIIIk..", "kkIIIkkkkkIIIkk.", "kIIIIIIIIIIIIIk.", "kIiIIIIIIIIIiIk.", "kIiIIIIIIIIIiIk.", "kIIkIIIIIIIkIIk.", ".kkkIIIIIIIkkk..", "...kIIIkIIIk....", "...kIIIkIIIk....", "..kkIIIkIIIkk...", "..kkkkk.kkkkk..."], pal: { W: "#ffffff", I: "#9fd8ff", i: "#d9f3ff", c: "#2f8fd8", w: "#ffffff" } },
+    lich: { s: 4, rows: [".....kkkkkk.....", "....kPPPPPPk....", "...kPPssssPPk...", "...kPsgssgsPk...", "...kPssssssPk...", "...kPsksksPPk...", "..kPPPssssPPPk..", ".kPPPPPPPPPPPPk.", "kPPpPPPPPPPPpPPk", "kPPpPPPGGPPPpPPk", ".kPpPPPPPPPPpPk.", ".kPPPPPPPPPPPPk.", "..kPPPPPPPPPPk..", "..kpPpPpPpPpPk..", "...kpkpkpkpkk...", "................"], pal: { P: "#5b3f8f", p: "#3e2a66", s: "#efe8d8", g: "#5dff8a", G: "#5dff8a" } },
+    dragon: { s: 4, rows: ["...k........k...", "...kHk....kHk...", "....kHkkkkHk....", "kk..kRRRRRRk..kk", "kWk.kRyRRyRk.kWk", "kWWkkRRRRRRkkWWk", "kWWWkRrRRrRkWWWk", "kWWWWkRRRRkWWWWk", ".kWWkRRRRRRkWWk.", "..kkRRbbbbRRkk..", "...kRRbbbbRRk...", "...kRRbbbbRRk...", "..kRRRRbbRRRRk..", "..kRkRRRRRRkRk..", "..kkk.kRRk.kkk..", ".......kk......."], pal: { H: "#f2e6c9", R: "#d6433a", y: "#ffe066", r: "#7a1f1a", W: "#ff9a6b", b: "#ffd39a" } },
+  };
+
+  // 몬스터 그림 캐시 (종류 + 상태별). 격자 둘레에 여유 4칸
+  const PAD = 4;
+  const monsterCache = {};
+  function getMonsterSprite(type, state) {
+    const key = type + "|" + (state || "");
+    if (monsterCache[key]) return monsterCache[key];
+    const boss = BOSS_LOOKS[type];
+    const look = boss || MONSTER_LOOKS[type] || MONSTER_LOOKS.normal;
+    const rows = boss ? boss.rows : SLIME;
+    const pal = boss ? Object.assign({ k: INK }, boss.pal) : { k: INK, M: look.M, m: look.m, w: "#ffffff" };
+    const { c, g } = makeCanvas(rows[0].length + PAD * 2, rows.length + PAD * 2);
+    drawGrid(g, rows, tintPalette(pal, state), PAD, PAD, 1);
+    if (look.extra) drawRects(g, tintRects(look.extra, state), PAD, PAD, 1);
+    monsterCache[key] = c;
+    return c;
+  }
+
+  function getMonsterScale(type) {
+    return (BOSS_LOOKS[type] || MONSTER_LOOKS[type] || MONSTER_LOOKS.normal).s;
+  }
+
+  // 몬스터 그리기. 반환: 머리 위 y (체력바 위치)
+  // state: "" / "flash" / "slow" / "stop" / "rage"
+  function drawMonster(g, m, x, y, now, state, moving) {
+    const boss = BOSS_LOOKS[m.type];
+    const s = getMonsterScale(m.type);
+    const rows = boss ? boss.rows : SLIME;
+    const w = rows[0].length * s;
+    const h = rows.length * s;
+    const phase = m.progress * 2.3;
+    // 통통 튀기 (멈춘 몬스터는 제자리)
+    const hop = moving ? Math.abs(Math.sin(now / 130 + phase)) * (boss ? 2 : m.type === "fast" ? 6 : 5) : 0;
+    const squash = moving && hop < 1 && !boss ? s : 0; // 땅에 닿을 때 살짝 납작
+    const feetY = y + (boss ? 16 : 9);
+
     // 그림자
-    g.fillStyle = "rgba(0, 0, 0, 0.25)";
-    g.beginPath();
-    g.ellipse(x, y + r * 0.95, r * 0.9, r * 0.25, 0, 0, Math.PI * 2);
-    g.fill();
-    drawer(g, x, y + bob, r, now);
+    g.fillStyle = "rgba(42, 29, 46, 0.2)";
+    g.fillRect(Math.round(x - w / 2 + s * 2), Math.round(feetY - s * 0.5), w - s * 4, Math.max(3, s));
+
+    const left = Math.round(x - w / 2);
+    const top = Math.round(feetY - h - hop);
+
+    // 드래곤 날개 (퍼덕임)
+    if (m.type === "dragon") {
+      const up = Math.sin(now / 160) > 0 ? -2 : 0;
+      const wingCol = state === "flash" ? "#ffffff" : state === "rage" ? "#ff5a3a" : state === "stop" ? "#aaaaaa" : "#ff9a6b";
+      drawRects(g, [[-4, 5 + up, 4, 8, "k"], [-3, 6 + up, 3, 6, wingCol], [16, 5 + up, 4, 8, "k"], [16, 6 + up, 3, 6, wingCol]], left, top, s);
+    }
+
+    const img = images[m.type];
+    if (img) {
+      drawImageAt(g, img, x, feetY - hop, h);
+    } else {
+      const sprite = getMonsterSprite(m.type, state);
+      g.drawImage(sprite, left - PAD * s, top - PAD * s + squash, sprite.width * s, sprite.height * s - squash);
+    }
+
+    // 보스 장식 (매 프레임 움직임)
+    if (m.type === "goblinChief") {
+      const sw = Math.sin(now / 250) > 0.7 ? -2 : 0;
+      drawRects(g, [[14, 6 + sw, 2, 9, "#7a4a22"], [13, 4 + sw, 4, 3, "#5a3a1a"], [13, 4 + sw, 4, 1, "k"]], left, top, s);
+    } else if (m.type === "lich") {
+      drawRects(g, [[-2, 2, 1, 13, "#6b4a2b"]], left, top, s);
+      const glow = Math.sin(now / 200) * 0.5 + 0.5;
+      g.fillStyle = "rgba(93, 255, 138, " + (0.3 + glow * 0.5) + ")";
+      g.fillRect(left - 4 * s, top - 1 * s, 5 * s, 5 * s);
+      g.fillStyle = "#b8ffcc";
+      g.fillRect(left - 3 * s, top, 3 * s, 3 * s);
+    } else if (m.type === "iceGiant") {
+      g.fillStyle = "#ffffff";
+      for (let i = 0; i < 5; i++) {
+        const p = (now / 1600 + i / 5) % 1;
+        g.globalAlpha = 1 - p;
+        g.fillRect(Math.round(x + Math.sin(i * 2.7) * w * 0.6), Math.round(top + p * h), s, s);
+      }
+      g.globalAlpha = 1;
+    } else if (m.type === "fast" && moving) {
+      // 빠른 몬스터: 뒤에 속도선
+      g.fillStyle = "rgba(255, 255, 255, 0.7)";
+      g.fillRect(Math.round(left - 6 * s), top + 5 * s, 4 * s, s);
+      g.fillRect(Math.round(left - 4 * s), top + 7 * s, 3 * s, s);
+    }
+    return top - (boss ? 2 : 1) * s;
+  }
+
+  // 그림 미리 만들기 + PNG 불러오기 (게임 시작 때 한 번)
+  function preload() {
+    const keys = [...Object.keys(UNIT_LOOKS), ...Object.keys(MYTHIC_LOOKS), ...Object.keys(MONSTER_LOOKS), ...Object.keys(BOSS_LOOKS)];
+    loadImages(keys);
+    for (const type of Object.keys(UNIT_LOOKS)) for (const grade of ["common", "rare", "epic", "legendary"]) getUnitSprite(type, grade);
+    for (const type of Object.keys(MYTHIC_LOOKS)) getUnitSprite(type, "mythic");
+    for (const type of [...Object.keys(MONSTER_LOOKS), ...Object.keys(BOSS_LOOKS)]) getMonsterSprite(type, "");
   }
 
   // ---------- 픽셀 문양 (12x12 문자열 격자, 증강 30종 + 화면 아이콘) ----------
   // 글자 하나 = 픽셀 하나. "." 은 빈칸, k 는 진한 테두리, 나머지는 팔레트 색
-
-  const INK = "#2a1d2e";
 
   const ICONS = {
     // ----- 실버 증강 -----
@@ -569,6 +713,7 @@ const Sprites = (() => {
     play: [["............", "............", "...kk.......", "...kkkk.....", "...kkkkkk...", "...kkkkkkkk.", "...kkkkkkkk.", "...kkkkkk...", "...kkkk.....", "...kk.......", "............", "............"], {}],
     sound: [["............", ".....k......", "....kk...k..", "...kkk....k.", "kkkkkk..k..k", "kkkkkk...k.k", "kkkkkk...k.k", "kkkkkk..k..k", "...kkk....k.", "....kk...k..", ".....k......", "............"], {}],
     mute: [["............", ".....k......", "....kk......", "...kkk......", "kkkkkk.R..R.", "kkkkkk..RR..", "kkkkkk..RR..", "kkkkkk.R..R.", "...kkk......", "....kk......", ".....k......", "............"], { R: "#ff4d4d" }],
+    flame: [[".....k......", "....kOk.....", "....kOOk....", "...kOOOk.k..", "..kOOYOOkOk.", "..kOYYOOOOk.", ".kOOYYYOOOk.", ".kOYYWYYOOk.", ".kOYWWWYYOk.", ".kOYYWWYYOk.", "..kOYYYYOk..", "...kkkkkk..."], { O: "#ff7a1f", Y: "#ffd23f", W: "#fff6c0" }],
   };
 
   // 문자열 격자 그리기: 글자 하나가 s x s 픽셀
@@ -604,5 +749,8 @@ const Sprites = (() => {
     return canvas;
   }
 
-  return { getBackground, drawCave, drawCastleGate, drawSlotBase, drawUnit, drawMonster, roundRect, paintIcon, makeIcon, drawGrid };
+  return {
+    getBackground, drawMapAnim, drawSlotHighlight, drawUnit, drawMonster, getMonsterScale, preload,
+    drawGrid, drawRects, pixelDisc, paintIcon, makeIcon,
+  };
 })();

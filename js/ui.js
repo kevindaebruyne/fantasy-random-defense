@@ -15,6 +15,7 @@ const PX_FONT = "Galmuri11, sans-serif";
 
 // HTML 안의 <canvas data-icon="이름"> 에 픽셀 문양을 그린다
 for (const el of document.querySelectorAll("canvas[data-icon]")) Sprites.paintIcon(el, el.dataset.icon);
+Sprites.preload(); // 유닛/몬스터 그림을 미리 만들어 둠
 
 // 버튼 안 문양 바꾸기 (바뀔 때만 다시 그림)
 function setButtonIcon(button, name) {
@@ -82,38 +83,26 @@ function getDragTarget() {
 
 // ---------- 그리기 ----------
 
-// 배경: 풀밭과 돌길은 한 번 그려 둔 그림을 복사, 동굴/성문은 매 프레임 (깃발이 펄럭임)
+// 배경: 한 번 그려 둔 픽셀 배경을 복사 + 동굴 눈/성 깃발만 매 프레임
 function drawMap() {
   const { cols, rows } = BALANCE.map;
   ctx.drawImage(Sprites.getBackground(TILE, cols, rows, pathTiles), 0, 0);
-
-  const path = BALANCE.map.path;
-  const entry = path[0];
-  const exit = path[path.length - 1];
-  Sprites.drawCave(ctx, TILE, entry.row);
-  Sprites.drawCastleGate(ctx, TILE, cols, exit.row, performance.now());
+  Sprites.drawMapAnim(ctx, TILE, cols, performance.now());
 }
 
 // 드래그 결과별 칸 테두리 색: 이동 초록, 합성 노랑, 불가 빨강
-const DROP_COLORS = { move: "#7ad46a", merge: "#ffd76a", invalid: "#ff6b6b" };
+const DROP_COLORS = { move: "#5cd65c", merge: "#ffd23f", invalid: "#ff4d4d" };
 
-// 배치 칸: 돌 받침대. 드래그 중이면 놓을 칸을 결과 색으로, 마우스를 올린 칸은 금색으로
+// 배치 칸 받침은 배경에 있음. 드래그 중이면 놓을 칸을 결과 색으로, 마우스를 올린 칸은 흰색으로
 function drawSlots() {
-  const pad = 3;
   const target = getDragTarget();
   const hoverSlot = drag ? null : getSlotUnderMouse();
 
   for (const slot of game.slots) {
-    let color = "rgba(40, 30, 20, 0.9)";
-    let width = 2;
-    if (target && target.slot === slot && DROP_COLORS[target.result.action]) {
-      color = DROP_COLORS[target.result.action];
-      width = 4;
-    } else if (slot === hoverSlot) {
-      color = "#ffd76a";
-      width = 3;
-    }
-    Sprites.drawSlotBase(ctx, slot.col * TILE + pad, slot.row * TILE + pad, TILE - pad * 2, color, width);
+    let color = null;
+    if (target && target.slot === slot && DROP_COLORS[target.result.action]) color = DROP_COLORS[target.result.action];
+    else if (slot === hoverSlot) color = "#ffffff";
+    if (color) Sprites.drawSlotHighlight(ctx, slot.col * TILE, slot.row * TILE, TILE, color);
   }
 }
 
@@ -122,18 +111,20 @@ function drawRange(slot, unit) {
   const range = getUnitStats(unit).range;
   if (!isFinite(range)) {
     ctx.lineWidth = 6;
-    ctx.strokeStyle = "rgba(255, 215, 106, 0.8)";
+    ctx.strokeStyle = "rgba(255, 164, 27, 0.8)";
     ctx.strokeRect(3, 3, canvas.width - 6, canvas.height - 6);
     return;
   }
   const pos = getUnitPos(slot, slot.units.indexOf(unit));
   ctx.beginPath();
   ctx.arc(pos.x * TILE, pos.y * TILE, range * TILE, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(255, 215, 106, 0.15)";
+  ctx.fillStyle = "rgba(255, 244, 214, 0.25)";
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "rgba(255, 215, 106, 0.8)";
+  ctx.lineWidth = 3;
+  ctx.setLineDash([8, 6]);
+  ctx.strokeStyle = "rgba(59, 42, 26, 0.7)";
   ctx.stroke();
+  ctx.setLineDash([]);
 }
 
 // 선택한 유닛과 마우스를 올린 유닛의 사거리 (드래그 중에는 숨김)
@@ -150,55 +141,99 @@ function drawRanges() {
   }
 }
 
-// 유닛 아이콘: 캐릭터 그림 + 등급 색 테두리 + 이름 첫 글자 배지 (sprites.js)
-// x, y는 픽셀, scale은 1명일 때 1, 2명일 때 작게
-function drawUnitIcon(unit, x, y, scale) {
-  const data = getUnitData(unit);
-  const grade = BALANCE.grades[unit.grade];
-  const isMythic = unit.grade === "mythic";
-  const radius = TILE * (isMythic ? 0.4 : 0.36) * scale;
+// 픽셀 문양 Canvas (한 번 만들어 두고 재사용)
+const iconCanvases = {};
+function getIconCanvas(name) {
+  if (!iconCanvases[name]) iconCanvases[name] = Sprites.makeIcon(name);
+  return iconCanvases[name];
+}
 
-  // 버프 받는 유닛: 초록 테두리가 반짝임
-  if (unit.buff > 0) {
-    const pulse = 0.45 + 0.45 * Math.sin(performance.now() / 150);
-    ctx.beginPath();
-    ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "rgba(140, 255, 140, " + pulse + ")";
-    ctx.stroke();
+// 문양을 가운데(x, y) 기준으로 그리기 (size: 화면 픽셀, 12의 배수가 가장 선명)
+function drawIconAt(name, x, y, size) {
+  ctx.drawImage(getIconCanvas(name), Math.round(x - size / 2), Math.round(y - size / 2), size, size);
+}
+
+// 작은 픽셀 별 (기절, 반짝임)
+function drawPixelStar(x, y, s, color = "#ffe066") {
+  x = Math.round(x);
+  y = Math.round(y);
+  ctx.fillStyle = "#2a1d2e";
+  ctx.fillRect(x - s * 1.5, y - s * 0.5 - 1, s * 3, s + 2);
+  ctx.fillRect(x - s * 0.5 - 1, y - s * 1.5, s + 2, s * 3);
+  ctx.fillStyle = color;
+  ctx.fillRect(x - s * 1.5 + 1, y - s * 0.5, s * 3 - 2, s);
+  ctx.fillRect(x - s * 0.5, y - s * 1.5 + 1, s, s * 3 - 2);
+}
+
+// 유닛마다 고정된 난수 (숨쉬기 박자가 서로 다르게)
+const unitSeeds = new WeakMap();
+function getUnitSeed(unit) {
+  if (!unitSeeds.has(unit)) unitSeeds.set(unit, Math.random() * 10);
+  return unitSeeds.get(unit);
+}
+
+// 유닛 자세 (공격할 때 튀어 오름/기울기는 3단계에서)
+function getUnitPose(unit, now) {
+  return {};
+}
+
+// 유닛 하나 그리기. x, y는 픽셀(칸 가운데), scale은 1명일 때 1, 2명일 때 작게
+function drawUnitIcon(unit, x, y, scale) {
+  const grade = BALANCE.grades[unit.grade];
+  const s = scale < 1 ? 2 : 3;               // 픽셀 확대 배수
+  const feetY = y + (s === 3 ? 19 : 14);
+  const now = performance.now();
+  const seed = getUnitSeed(unit);
+  const pose = getUnitPose(unit, now);
+  pose.gray = unit.disabledTime > 0;
+
+  Sprites.drawUnit(ctx, unit, grade.color, x, feetY, s, now, pose, seed);
+
+  const headY = feetY - 17 * s;
+
+  // 버프 받는 유닛: 머리 위 초록 화살표가 깜빡임
+  if (unit.buff > 0 && Math.floor(now / 400) % 2 === 0) {
+    ctx.fillStyle = "#2a1d2e";
+    ctx.fillRect(x + 4 * s - 1, headY - 1, 3 * s + 2, 2 * s + 2);
+    ctx.fillStyle = "#5cd65c";
+    ctx.fillRect(x + 5 * s, headY, s, s);
+    ctx.fillRect(x + 4 * s, headY + s, 3 * s, s);
   }
 
-  Sprites.drawUnit(ctx, unit, data, grade.color, x, y, radius);
-
-  // 공격 불가 상태: 회색으로 덮고 원인별 색 테두리 + 표시
+  // 공격 불가 상태: 원인별 문양 (얼림 얼음, 저주 해골, 화염 불)
   if (unit.disabledTime > 0) {
     const look = DISABLED_LOOKS[unit.disabledKind] || DISABLED_LOOKS.freeze;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(90, 90, 90, 0.6)";
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = look.color;
-    ctx.stroke();
-    ctx.font = Math.round(14 * Math.max(scale, 0.8)) + "px " + PX_FONT;
-    ctx.fillText(look.icon, x + radius * 0.75, y - radius * 0.75);
+    if (unit.disabledKind === "freeze") {
+      // 얼음 덩어리
+      ctx.fillStyle = "rgba(190, 235, 255, 0.55)";
+      ctx.fillRect(x - 6 * s, feetY - 15 * s, 12 * s, 15 * s);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+      ctx.fillRect(x - 5 * s, feetY - 14 * s, s, 5 * s);
+      ctx.strokeStyle = "#2f8fd8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x - 6 * s, feetY - 15 * s, 12 * s, 15 * s);
+    }
+    const bob = Math.round(Math.sin(now / 200) * 2);
+    drawIconAt(look.icon, x + 5 * s, headY + bob, s === 3 ? 24 : 18);
   }
 
-  // 선택된 유닛은 흰 링
+  // 선택된 유닛은 흰 모서리 표시
   if (unit === selectedUnit) {
-    ctx.beginPath();
-    ctx.arc(x, y, radius + 5, 0, Math.PI * 2);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "#ffffff";
-    ctx.stroke();
+    const l = Math.round(x - 7 * s), r = Math.round(x + 7 * s), t = Math.round(feetY - 17 * s), b = Math.round(feetY + 2 * s);
+    const k = 3 * s;
+    ctx.fillStyle = "#ffffff";
+    for (const [cx, cy, dx, dy] of [[l, t, 1, 1], [r, t, -1, 1], [l, b, 1, -1], [r, b, -1, -1]]) {
+      ctx.fillRect(dx > 0 ? cx : cx - k, dy > 0 ? cy : cy - 3, k, 3);
+      ctx.fillRect(dx > 0 ? cx : cx - 3, dy > 0 ? cy : cy - k, 3, k);
+    }
   }
 }
 
 // 공격 불가 원인별 모양 (얼음 거인 얼림, 리치 저주, 드래곤 화염)
 const DISABLED_LOOKS = {
-  freeze: { color: "#8fd8ff", icon: "❄", name: "얼림" },
-  curse:  { color: "#c89bff", icon: "💀", name: "저주" },
-  burn:   { color: "#ff8a3a", icon: "🔥", name: "화염" },
+  freeze: { color: "#8fd8ff", icon: "eternalWinter", name: "얼림" },
+  curse:  { color: "#c89bff", icon: "skull", name: "저주" },
+  burn:   { color: "#ff8a3a", icon: "flame", name: "화염" },
 };
 
 // 칸 위의 유닛들 (드래그 중인 유닛은 제자리에 흐리게)
@@ -234,119 +269,83 @@ function drawFires() {
   }
 }
 
-// 노란 별 (기절 표시)
-function drawStar(cx, cy, r) {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const rr = i % 2 === 0 ? r : r * 0.45;
-    const a = (Math.PI / 5) * i - Math.PI / 2;
-    ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
-  }
-  ctx.closePath();
-  ctx.fillStyle = "#ffe14a";
-  ctx.fill();
+// 몬스터 색 상태: 시간 정지 회색, 얼림/둔화 파랑, 보스 분노 빨강
+function getMonsterState(m) {
+  if (m.timeStopTime > 0) return "stop";
+  if (m.freezeTime > 0 || getSlowAmount(m) > 0) return "slow";
+  if (isBoss(m) && isBossEnraged(m)) return "rage";
+  return "";
 }
 
-// 몬스터 모양 경로 만들기 (원 / 사각형 / 마름모)
-function traceShape(shape, px, py, r) {
-  ctx.beginPath();
-  if (shape === "square") {
-    ctx.rect(px - r * 0.9, py - r * 0.9, r * 1.8, r * 1.8);
-  } else if (shape === "diamond") {
-    ctx.moveTo(px, py - r * 1.15);
-    ctx.lineTo(px + r * 1.15, py);
-    ctx.lineTo(px, py + r * 1.15);
-    ctx.lineTo(px - r * 1.15, py);
-    ctx.closePath();
-  } else {
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-  }
+// 보스가 체력이 낮아 분노(빨라짐) 또는 갑옷(받는 피해 감소)이 켜졌는지
+function isBossEnraged(m) {
+  return getDamageTakenMul(m) < 1 || getMonsterSpeed(m) > m.speed * (1 - getSlowAmount(m)) + 1e-9;
+}
+
+// 체력바: 진한 테두리 + 빨간 칸
+function drawHpBar(x, y, w, h, ratio) {
+  x = Math.round(x);
+  y = Math.round(y);
+  ctx.fillStyle = "#2a1d2e";
+  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+  ctx.fillStyle = "#7a2a2a";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = ratio > 0.3 ? "#ff5a5a" : "#ffb347";
+  ctx.fillRect(x, y, Math.max(0, Math.round(w * ratio)), h);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+  ctx.fillRect(x, y, Math.max(0, Math.round(w * ratio)), Math.max(1, Math.floor(h / 3)));
+}
+
+// 몬스터를 그릴 색 상태 (맞으면 하얗게 깜빡임 등은 3단계에서)
+function getMonsterVisualState(m, now) {
+  return getMonsterState(m);
 }
 
 function drawMonsters() {
   const now = performance.now();
   for (const m of game.monsters) {
-    const type = getMonsterData(m);
     const px = m.x * TILE;
     const py = m.y * TILE;
-    const radius = type.radius * TILE;
-    const slowed = getSlowAmount(m) > 0;
-    const frozen = m.freezeTime > 0;
     const boss = isBoss(m);
+    const s = Sprites.getMonsterScale(m.type);
+    const state = getMonsterVisualState(m, now);
+    const moving = !isStopped(m);
 
-    // 보스: 빨간 바깥 링 (체력이 낮아 분노/갑옷이 켜지면 깜빡임)
-    if (boss) {
-      ctx.beginPath();
-      ctx.arc(px, py, radius + 5, 0, Math.PI * 2);
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = getDamageTakenMul(m) < 1 || getMonsterSpeed(m) > m.speed
-        ? "rgba(255, 60, 60, " + (0.5 + 0.5 * Math.sin(now / 100)) + ")"
-        : "#ff3c3c";
-      ctx.stroke();
-    }
+    const headY = Sprites.drawMonster(ctx, m, px, py, now, state, moving);
+    const bodyW = (boss ? 16 : 12) * s;
+    const feetY = py + (boss ? 16 : 9);
 
-    // 몸체: 종류별 캐릭터 (sprites.js)
-    Sprites.drawMonster(ctx, m, type, px, py, radius, now);
-
-    // 얼림 = 하얀 얼음 막, 둔화 = 파란 기운
-    if (frozen || slowed) {
-      traceShape(type.shape, px, py, radius * 1.05);
-      ctx.fillStyle = frozen ? "rgba(220, 245, 255, 0.6)" : "rgba(60, 130, 255, 0.35)";
-      ctx.fill();
-      ctx.lineWidth = frozen ? 3 : 2;
-      ctx.strokeStyle = frozen ? "#bff0ff" : "#4a8fe8";
-      ctx.stroke();
-    }
-
-    // 감전: 몸 주변에 노란 지지직 선
-    if (m.shockTime > 0) {
+    // 얼림: 얼음 덩어리
+    if (m.freezeTime > 0) {
+      const top = headY + s;
+      ctx.fillStyle = "rgba(200, 240, 255, 0.55)";
+      ctx.fillRect(px - bodyW / 2 - 2, top, bodyW + 4, feetY - top);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.fillRect(px - bodyW / 2 + 2, top + 3, 3, Math.min(14, feetY - top - 6));
+      ctx.fillRect(px + bodyW / 2 - 6, top + 3, 3, 3);
+      ctx.strokeStyle = "#2f8fd8";
       ctx.lineWidth = 2;
-      ctx.strokeStyle = "#fff36a";
-      for (let i = 0; i < 3; i++) {
-        const a = now / 60 + i * 2.1;
-        ctx.beginPath();
-        ctx.moveTo(px + Math.cos(a) * radius * 0.6, py + Math.sin(a) * radius * 0.6);
-        ctx.lineTo(px + Math.cos(a + 0.4) * radius * 1.4, py + Math.sin(a + 0.4) * radius * 1.4);
-        ctx.stroke();
-      }
+      ctx.strokeRect(Math.round(px - bodyW / 2 - 2), Math.round(top), bodyW + 4, Math.round(feetY - top));
     }
 
-    // 체력바
-    const barW = TILE * 0.7;
-    const barH = 5;
-    const barX = px - barW / 2;
-    const barY = py - radius - 9;
-    ctx.fillStyle = "#400";
-    ctx.fillRect(barX, barY, barW, barH);
-    ctx.fillStyle = "#e33";
-    ctx.fillRect(barX, barY, barW * (m.hp / m.maxHp), barH);
-
-    // 화상 (아스칼): 주황 테두리가 일렁임
+    // 화상 (아스칼): 발밑에 작은 불꽃
     if (m.burnTime > 0) {
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "rgba(255, 120, 30, " + (0.6 + 0.4 * Math.sin(now / 60)) + ")";
-      traceShape(type.shape, px, py, radius + 2);
-      ctx.stroke();
+      const flick = Math.floor(now / 120) % 2;
+      drawIconAt("flame", px - bodyW / 4, feetY - 8 - flick * 2, 18);
+      drawIconAt("flame", px + bodyW / 4, feetY - 10 + flick * 2, 18);
     }
 
-    // 시간 정지 (크로노아): 보라 링 + 모래시계
-    if (m.timeStopTime > 0) {
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#b89bff";
-      ctx.beginPath();
-      ctx.arc(px, py, radius + 4, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.font = "12px " + PX_FONT;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("⏳", px + radius, py + radius);
-    }
+    // 체력바 (보스는 크게)
+    const barW = boss ? 64 : Math.max(24, Math.round(bodyW * 0.8));
+    const barH = boss ? 6 : 3;
+    const barY = headY - barH - 6;
+    drawHpBar(px - barW / 2, barY, barW, barH, m.hp / m.maxHp);
 
-    // 기절: 체력바 위에 별 2개가 빙글빙글
+    // 기절: 머리 위에 별이 빙글빙글
     if (m.stunTime > 0) {
-      for (let i = 0; i < 2; i++) {
-        const a = now / 200 + i * Math.PI;
-        drawStar(px + Math.cos(a) * 9, barY - 7 + Math.sin(a) * 3, 5);
+      for (let i = 0; i < 3; i++) {
+        const a = now / 220 + (i * Math.PI * 2) / 3;
+        drawPixelStar(px + Math.cos(a) * 11, barY - 8 + Math.sin(a) * 3, 3);
       }
     }
   }
@@ -525,11 +524,10 @@ function flushTooltip() {
   const x = Math.min(Math.max(t.x - w / 2, 2), canvas.width - w - 2);
   const y = t.y - h < 2 ? t.y + TILE + 8 : t.y - h;
 
-  ctx.fillStyle = "rgba(20, 22, 34, 0.92)";
+  ctx.fillStyle = "rgba(42, 29, 46, 0.94)";
   ctx.fillRect(x, y, w, h);
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = t.color;
-  ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = t.color;
+  ctx.fillRect(x, y, w, 3);
 
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
@@ -596,55 +594,59 @@ function drawMythicBanner() {
   ctx.globalAlpha = 1;
 }
 
-// 화면 위 보스 체력바 + 남은 시간
+// 화면 위 보스 체력바 (크게) + 남은 시간
 function drawBossBar() {
   const boss = game.boss;
   if (!boss || boss.gone) return;
   const data = getMonsterData(boss);
 
-  const w = canvas.width * 0.5;
+  const w = Math.round(canvas.width * 0.56);
   const h = 14;
-  const x = (canvas.width - w) / 2;
-  const y = 24;
+  const x = Math.round((canvas.width - w) / 2);
+  const y = 30;
 
-  // 배경 판
-  ctx.fillStyle = "rgba(15, 16, 26, 0.85)";
-  ctx.fillRect(x - 10, 4, w + 20, 44);
+  // 판: 진한 테두리 + 크림색 (계단 모서리)
+  const px = x - 12, py = 4, pw = w + 24, ph = 50;
+  ctx.fillStyle = "#3b2a1a";
+  ctx.fillRect(px + 4, py, pw - 8, ph);
+  ctx.fillRect(px, py + 4, pw, ph - 8);
+  ctx.fillStyle = "#fff4d6";
+  ctx.fillRect(px + 4, py + 3, pw - 8, ph - 6);
+  ctx.fillRect(px + 3, py + 4, pw - 6, ph - 8);
 
-  // 이름 / 남은 시간
+  // 왕관 + 이름 / 상태 / 남은 시간
+  drawIconAt("royalGrant", x + 9, 17, 18);
   ctx.font = "13px " + PX_FONT;
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  ctx.fillStyle = data.color;
-  ctx.fillText("👑 " + data.name, x, 14);
+  ctx.fillStyle = "#3b2a1a";
+  ctx.fillText(data.name, x + 22, 17);
 
-  // 상태 표시: 피해 감소, 분노
   const notes = [];
   const reduction = 1 - getDamageTakenMul(boss);
   if (reduction > 0.001) notes.push("받는 피해 -" + Math.round(reduction * 100) + "%");
   if (getMonsterSpeed(boss) > boss.speed * (1 - getSlowAmount(boss)) + 1e-9) notes.push("분노!");
   if (notes.length > 0) {
-    ctx.fillStyle = "#ff8a8a";
-    ctx.fillText(notes.join(" · "), x + ctx.measureText("👑 " + data.name).width + 12, 14);
+    ctx.fillStyle = "#d03030";
+    ctx.fillText(notes.join(" · "), x + 30 + ctx.measureText(data.name).width, 17);
   }
 
   const secs = Math.ceil(game.bossTimer);
   ctx.textAlign = "right";
-  ctx.fillStyle = secs <= 15 ? (Math.floor(performance.now() / 300) % 2 ? "#ff5a5a" : "#ffffff") : "#f0e6d2";
-  ctx.fillText("⏱ " + secs + "초", x + w, 14);
+  ctx.fillStyle = secs <= 15 && Math.floor(performance.now() / 300) % 2 ? "#ff4d4d" : "#3b2a1a";
+  ctx.fillText("남은 시간 " + secs + "초", x + w, 17);
 
-  // 체력바
-  ctx.fillStyle = "#400";
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = "#e33";
-  ctx.fillRect(x, y, w * (boss.hp / boss.maxHp), h);
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = "#000";
-  ctx.strokeRect(x, y, w, h);
+  // 체력바 (10칸 눈금)
+  drawHpBar(x, y, w, h, boss.hp / boss.maxHp);
+  ctx.fillStyle = "rgba(42, 29, 46, 0.35)";
+  for (let i = 1; i < 10; i++) ctx.fillRect(x + Math.round((w * i) / 10), y, 2, h);
   ctx.font = "11px " + PX_FONT;
   ctx.textAlign = "center";
-  ctx.fillStyle = "#fff";
-  ctx.fillText(Math.ceil(boss.hp).toLocaleString() + " / " + boss.maxHp.toLocaleString(), x + w / 2, y + h / 2 + 1);
+  ctx.fillStyle = "#2a1d2e";
+  const hpText = Math.ceil(boss.hp).toLocaleString() + " / " + boss.maxHp.toLocaleString();
+  ctx.fillText(hpText, x + w / 2 + 1, y + h / 2 + 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(hpText, x + w / 2, y + h / 2 + 1);
 }
 
 // ---------- 화면 상태: 시작 전 / 일시정지 / 속도 (main.js가 읽음) ----------
