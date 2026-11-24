@@ -96,12 +96,12 @@ const BALANCE = {
   //
   // ability: 특수 능력. normal = 일반·희귀, epic = 영웅, legendary = 전설
   //   궁수     shots: 화살 수 (화살마다 다른 몬스터), attackSpeedBonus: 공속 증가
-  //   기사     stun: 기절 시간(초), stunAll: 사거리 안 몬스터 전부 기절
-  //   버퍼     buffRange: 버프 범위(칸), buffBonus: 공격력·공속 증가 (겹치지 않고 가장 큰 값만)
+  //   기사     stun: 기절 시간(초), stunAll: 사거리 안 몬스터 전부 기절 (범위 = 기사 사거리)
+  //   버퍼     buffRange: 버프 범위(칸), buffBonus: 공격력·공속 증가 (여러 버퍼면 더함, 상한은 아래 buffer.stackCap)
   //   번개술사 chain: 연쇄 수(첫 대상 포함), chainRange: 다음 대상까지 최대 거리(칸), shock: 감전(정지) 시간
   //   저격수   bossBonus: 보스 추가 피해, critChance: 치명타 확률, critMul: 치명타 배율
   //   폭탄병   splash: 폭발 반지름(칸), fireDuration: 불길 지속(초), fireDpsRatio: 불길 초당 피해 (공격력 대비)
-  //   얼음술사 slow: 이동속도 감소, slowDuration: 둔화 시간(초) (겹치지 않고 가장 강한 것만)
+  //   얼음술사 slow: 이동속도 감소, slowDuration: 둔화 시간(초) (더하지 않고 가장 센 것만, 다시 맞으면 시간 갱신)
   //            freezeChance: 얼림 확률, freezeDuration: 얼림 시간(초)
   units: {
     archer: {
@@ -113,7 +113,7 @@ const BALANCE = {
       },
     },
     knight: {
-      name: "기사", legendaryName: "성기사", damage: 20, attackSpeed: 0.8, range: 1, color: "#8a8f9e", symbol: "기",
+      name: "기사", legendaryName: "성기사", damage: 20, attackSpeed: 0.8, range: 1.5, color: "#8a8f9e", symbol: "기",
       ability: {
         normal:    { stun: 0.3 },
         epic:      { stun: 0.6 },
@@ -121,11 +121,11 @@ const BALANCE = {
       },
     },
     buffer: {
-      name: "버퍼", legendaryName: "대현자", damage: 5, attackSpeed: 1.0, range: 2, color: "#3fae6a", symbol: "버",
+      name: "버퍼", legendaryName: "대현자", damage: 5, attackSpeed: 1.0, range: 3, color: "#3fae6a", symbol: "버",
       ability: {
-        normal:    { buffRange: 2, buffBonus: 0.10 },
-        epic:      { buffRange: 2, buffBonus: 0.20 },
-        legendary: { buffRange: 3, buffBonus: 0.35 },
+        normal:    { buffRange: 3, buffBonus: 0.10 },
+        epic:      { buffRange: 3, buffBonus: 0.20 },
+        legendary: { buffRange: 4, buffBonus: 0.35 },
       },
     },
     lightning: {
@@ -160,6 +160,13 @@ const BALANCE = {
         legendary: { slow: 0.4, slowDuration: 2, freezeChance: 0.1, freezeDuration: 1 },
       },
     },
+  },
+
+  // ---------- 버퍼 버프 중첩 ----------
+  // 여러 버퍼의 범위 안에 있으면 버프를 더한다. 버퍼끼리 더한 값의 상한 (1.0 = +100%)
+  // 세라피나 전체 버프, 증강(전장의 함성, 대마법사의 서 등)은 이 상한과 별개로 적용
+  buffer: {
+    stackCap: 1.0,
   },
 
   // ---------- 신화 유닛 5종 (고유 능력치, 등급 배율 없음) ----------

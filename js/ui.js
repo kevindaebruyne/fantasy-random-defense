@@ -485,7 +485,7 @@ function getAbilityText(unit) {
     case "knight":
       return (a.stunAll ? "사거리 안 몬스터 전부 " : "") + "기절 " + a.stun + "초";
     case "buffer":
-      return a.buffRange + "칸 안 유닛 공격력·공속 +" + pct(a.buffBonus);
+      return a.buffRange + "칸 안 유닛 공격력·공속 +" + pct(a.buffBonus * mulAug("bufferMul")) + " (여러 버퍼 합산, 최대 +" + pct(BALANCE.buffer.stackCap * mulAug("bufferMul")) + ")";
     case "lightning":
       return a.chain + "마리 연쇄" + (a.shock ? ", 감전 " + a.shock + "초" : "");
     case "sniper":

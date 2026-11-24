@@ -284,11 +284,12 @@ function applyBurn(m, dps, duration, source) {
   m.burnTime = Math.max(m.burnTime, duration);
 }
 
-// 둔화 걸기: 같은 세기의 둔화는 시간만 갱신, 적용은 getSlowAmount가 가장 강한 것만
+// 둔화 걸기: 여러 개가 걸려도 더하지 않고 getSlowAmount가 가장 센 것 하나만 적용
+// 같은 세기의 둔화를 다시 맞으면 지속 시간만 새로 갱신 (센 둔화가 끝나면 남아 있던 약한 둔화가 적용됨)
 function applySlow(m, amount, duration) {
   if (getMonsterData(m).immuneSlow) return; // 얼음 거인: 둔화 면역
   const same = m.slows.find((s) => s.amount === amount);
-  if (same) same.time = Math.max(same.time, duration);
+  if (same) same.time = duration;
   else m.slows.push({ amount, time: duration });
 }
 
@@ -804,9 +805,7 @@ function getAbility(unit) {
     case "lightning":
       a.chain += sumAug("chainBonus");
       break;
-    case "buffer":
-      a.buffBonus *= mulAug("bufferMul");
-      break;
+    // 버퍼: 전장의 함성(bufferMul)은 여러 버퍼를 더하고 상한을 적용한 뒤 updateBuffs에서 곱한다
     case "sniper": {
       const extraCrit = sumAug("critChanceBonus");
       if (extraCrit > 0) {
@@ -1179,7 +1178,8 @@ function getAllPlacedUnits() {
   return list;
 }
 
-// 버퍼 버프 계산: 범위 안 다른 유닛에게 공격력·공속 증가 (여러 버퍼면 가장 큰 값 하나만)
+// 버퍼 버프 계산: 범위 안 다른 유닛에게 공격력·공속 증가
+// 여러 버퍼의 범위 안이면 더한다 (상한 BALANCE.buffer.stackCap). 그 뒤 전장의 함성 배율을 곱한다
 function updateBuffs() {
   const placed = getAllPlacedUnits();
   for (const p of placed) p.unit.buff = 0;
@@ -1190,8 +1190,13 @@ function updateBuffs() {
     for (const o of placed) {
       if (o === b) continue;
       if (Math.hypot(o.x - b.x, o.y - b.y) > ability.buffRange) continue;
-      o.unit.buff = Math.max(o.unit.buff, ability.buffBonus);
+      o.unit.buff += ability.buffBonus;
     }
+  }
+
+  const bufferMul = mulAug("bufferMul");
+  for (const p of placed) {
+    if (p.unit.buff > 0) p.unit.buff = Math.min(p.unit.buff, BALANCE.buffer.stackCap) * bufferMul;
   }
 }
 

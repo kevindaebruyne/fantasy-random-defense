@@ -165,7 +165,14 @@ const Sound = (() => {
       return 0.7;
     },
     augmentPick: () => arpeggio([784, 1047, 1319], 0.06, { type: "triangle", vol: 0.2, dur: 0.35 }),
-    reroll: () => noise(0.2, { vol: 0.1, filter: "bandpass", freq: 3000, slideTo: 1000, q: 3 }),
+    // 새로고침: 카드를 촤라락 섞는 소리 (짧은 "탁" 소리 여러 개 + 마지막에 카드를 모으는 "톡")
+    reroll: () => {
+      noise(0.35, { vol: 0.06, filter: "bandpass", freq: 1800, slideTo: 3500, q: 1 }); // 스치는 소리
+      for (let i = 0; i < 9; i++) {
+        noise(0.03, { vol: 0.22, filter: "bandpass", freq: 2500 + Math.random() * 1500, q: 4, delay: i * 0.032 });
+      }
+      return noise(0.06, { vol: 0.25, filter: "lowpass", freq: 900, delay: 0.34 });
+    },
 
     gameOver: () => arpeggio([392, 349, 311, 262], 0.28, { type: "triangle", vol: 0.25, dur: 0.6 }),
     clear: () => {
