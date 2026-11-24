@@ -4,7 +4,7 @@
 // 2단계: 배치 칸 + 궁수가 사거리 안 몬스터 공격
 // 3단계: 웨이브 1~40 진행 + 웨이브별 고정 골드
 // 4단계: 랜덤 소환 (등급 확률, 유닛 7종 + 신화 5종)
-// 5단계: 배치 규칙 (같은 등급 2명) + 드래그 이동/합성 + 판매
+// 5단계: 배치 규칙 (같은 캐릭터 2명) + 드래그 이동/합성 + 판매
 // 6단계: 유닛 특수 능력 (다중 사격, 기절, 버프, 연쇄, 보스 피해/치명타, 범위/불길, 둔화/얼림)
 // 7단계: 몬스터 종류 (빠른, 방어형, 엘리트) + 보스 4종 (제한 시간, 특수 능력)
 // 8단계: 등급별 강화 (레벨당 그 등급 공격력 +10%)
@@ -581,10 +581,13 @@ function applyInstantAugment(aug) {
   if (e.grantUnit) {
     const r = grantRandomUnit(e.grantUnit);
     const name = BALANCE.grades[r.unit.grade].name + " " + getUnitDisplayName(r.unit);
-    if (r.slot) {
+    if (r.slot && r.merged) {
+      const m = r.merged;
+      pushEvent(aug.name + ": " + name + " 획득 → 합성! " + BALANCE.grades[m.newUnit.grade].name + " " + getUnitDisplayName(m.newUnit), tierColor);
+    } else if (r.slot) {
       if (r.unit.grade !== "mythic") pushEvent(aug.name + ": " + name + " 획득!", tierColor);
     } else {
-      pushEvent(aug.name + ": 빈 칸이 없어 " + name + " 대신 " + r.gold + "골드 획득", tierColor);
+      pushEvent(aug.name + ": 자리가 없어 " + name + " 대신 " + r.gold + "골드 획득", tierColor);
     }
     return;
   }
@@ -937,41 +940,95 @@ function getEmptySlots() {
   return game.slots.filter((s) => s.units.length === 0);
 }
 
-// 같은 등급 유닛이 들어갈 자리가 남은 칸 (신화 칸은 1명이면 꽉 찬 것)
-function hasRoomForSameGrade(slot) {
-  const n = slot.units.length;
-  return n > 0 && n < BALANCE.placement.maxPerSlot && slot.units[0].grade !== "mythic";
+// 같은 캐릭터 = 같은 종류 + 같은 등급 (이런 유닛끼리만 한 칸에 들어간다)
+function isSameCharacter(a, b) {
+  return a.type === b.type && a.grade === b.grade;
 }
 
-// 소환된 유닛을 넣을 칸: 같은 등급이 덜 찬 칸 먼저, 없으면 빈 칸 (없으면 null)
-function findSummonSlot(gradeKey) {
-  if (gradeKey !== "mythic") {
-    const partial = game.slots.filter((s) => hasRoomForSameGrade(s) && s.units[0].grade === gradeKey);
-    if (partial.length > 0) return pickRandom(partial);
+// 이 등급이 합성될 수 있는지 (전설, 신화는 안 됨)
+function canMergeGrade(gradeKey) {
+  return !!BALANCE.grades[gradeKey].mergeInto;
+}
+
+// 유닛을 이 칸에 넣으면 어떻게 되는지
+// action: "move" (들어감) | "merge" (합성) | "invalid" (못 들어감, reason에 이유)
+function getSlotFit(slot, unit) {
+  const others = slot.units;
+  if (others.length === 0) return { action: "move" };
+  if (!isSameCharacter(others[0], unit)) {
+    return { action: "invalid", reason: "같은 캐릭터(종류와 등급이 같은 유닛)만 한 칸에 둘 수 있습니다" };
   }
-  const empty = getEmptySlots();
-  return empty.length > 0 ? pickRandom(empty) : null;
+  if (others.length < BALANCE.placement.maxPerSlot) return { action: "move" };
+  if (!canMergeGrade(unit.grade)) {
+    return { action: "invalid", reason: BALANCE.grades[unit.grade].name + " 등급은 더 이상 합성되지 않습니다" };
+  }
+  return { action: "merge" };
 }
 
-// 소환 버튼을 누를 수 있는지: 게임 진행 중 + 골드 충분 + 빈 칸이나 덜 찬 칸이 있음
+// 새로 받은 유닛(소환, 증강 보상)이 들어갈 칸 (없으면 null)
+// 순서: (1) 빈 칸 → (2) 같은 캐릭터가 덜 찬 칸 → (3) 같은 캐릭터가 꽉 찬 칸 (들어가면서 합성)
+function findPlaceSlot(unit) {
+  const empty = getEmptySlots();
+  if (empty.length > 0) return pickRandom(empty);
+  const same = game.slots.filter((s) => s.units.length > 0 && isSameCharacter(s.units[0], unit));
+  const partial = same.filter((s) => s.units.length < BALANCE.placement.maxPerSlot);
+  if (partial.length > 0) return pickRandom(partial);
+  if (canMergeGrade(unit.grade) && same.length > 0) return pickRandom(same);
+  return null;
+}
+
+// 합성: 칸에 있는 유닛들 + 들어온 유닛 → 다음 등급 랜덤 유닛 1명 (칸에는 새 유닛만 남음)
+// 결과: { newUnit, doubled (이중 합성), refund (숙련된 합성으로 돌려받은 재료, grantUnit 결과) }
+function mergeIntoSlot(slot, unit) {
+  const materials = [...slot.units, unit];
+  const result = {};
+
+  // 이중 합성: 확률로 한 단계 더 (최대 전설 = 더 합성 안 되는 등급에서 멈춤)
+  let nextGrade = BALANCE.grades[unit.grade].mergeInto;
+  const doubleChance = sumAug("doubleMergeChance");
+  if (doubleChance > 0 && canMergeGrade(nextGrade) && Math.random() < doubleChance) {
+    nextGrade = BALANCE.grades[nextGrade].mergeInto;
+    result.doubled = true;
+  }
+
+  const newUnit = createUnit(rollUnitType(nextGrade), nextGrade);
+  slot.units = [newUnit];
+  result.newUnit = newUnit;
+
+  // 숙련된 합성: 확률로 재료 1명을 돌려받음 (받는 자리도 같은 순서로 찾음)
+  const refundChance = sumAug("mergeRefundChance");
+  if (refundChance > 0 && Math.random() < refundChance) {
+    const material = pickRandom(materials);
+    result.refund = grantUnit(createUnit(material.type, material.grade));
+  }
+  return result;
+}
+
+// 새 유닛을 칸에 넣기 (들어가거나 합성). 결과: 합성이면 mergeIntoSlot 결과, 아니면 null
+function placeNewUnit(slot, unit) {
+  if (getSlotFit(slot, unit).action === "merge") return mergeIntoSlot(slot, unit);
+  slot.units.push(unit);
+  return null;
+}
+
+// 소환 버튼을 누를 수 있는지: 게임 진행 중 + 골드 충분
+// (자리는 뽑힌 유닛에 따라 달라서, 소환한 뒤에 찾고 없으면 취소)
 function canSummon() {
-  return canAct()
-    && game.gold >= getSummonCost()
-    && game.slots.some((s) => s.units.length === 0 || hasRoomForSameGrade(s));
+  return canAct() && game.gold >= getSummonCost();
 }
 
 // 유닛 1명을 받아서 배치 (증강 보상 등). 놓을 칸이 없으면 판매 가격만큼 골드로 지급
-// 결과: { unit, slot } (slot이 null이면 골드로 받음, gold에 받은 양)
+// 결과: { unit, slot, gold, merged } (slot이 null이면 골드로 받음, merged는 들어가면서 합성된 경우)
 function grantUnit(unit) {
-  const slot = findSummonSlot(unit.grade);
+  const slot = findPlaceSlot(unit);
   if (!slot) {
     const gold = getSellPrice(unit);
     game.gold += gold;
-    return { unit, slot: null, gold };
+    return { unit, slot: null, gold, merged: null };
   }
-  slot.units.push(unit);
+  const merged = placeNewUnit(slot, unit);
   if (unit.grade === "mythic") announceMythic(unit);
-  return { unit, slot, gold: 0 };
+  return { unit, slot, gold: 0, merged };
 }
 
 // 그 등급의 랜덤 유닛 1명 받기
@@ -980,19 +1037,19 @@ function grantRandomUnit(gradeKey) {
 }
 
 // 소환: 등급/종류 뽑기 → 넣을 칸 찾기 → 골드 소모 후 배치
-// 결과: null (소환 불가) | { unit, slot } (slot이 null이면 놓을 칸이 없어 취소, 골드는 쓰지 않음)
+// 결과: null (소환 불가) | { unit, slot, merged } (slot이 null이면 자리가 없어 취소, 골드는 쓰지 않음)
 function summonUnit() {
   if (!canSummon()) return null;
 
   const gradeKey = rollGrade();
   const unit = createUnit(rollUnitType(gradeKey), gradeKey);
-  const slot = findSummonSlot(gradeKey);
-  if (!slot) return { unit, slot: null };
+  const slot = findPlaceSlot(unit);
+  if (!slot) return { unit, slot: null, merged: null };
 
   game.gold -= getSummonCost();
-  slot.units.push(unit);
+  const merged = placeNewUnit(slot, unit);
   if (gradeKey === "mythic") announceMythic(unit);
-  return { unit, slot };
+  return { unit, slot, merged };
 }
 
 // ---------- 이동 / 합성 / 판매 ----------
@@ -1012,25 +1069,10 @@ function getDropResult(fromSlot, unit, toSlot) {
   if (isGameEnded()) return { action: "invalid", reason: "게임이 끝났습니다" };
   if (game.augmentChoice) return { action: "invalid", reason: "증강을 먼저 선택하세요" };
   if (fromSlot === toSlot) return { action: "none" };
-
-  const others = toSlot.units;
-  if (others.length === 0) return { action: "move" };
-  if (unit.grade === "mythic" || others[0].grade === "mythic") {
-    return { action: "invalid", reason: "신화는 한 칸에 1명만 둘 수 있습니다" };
-  }
-  if (others[0].grade !== unit.grade) {
-    return { action: "invalid", reason: "다른 등급끼리는 같은 칸에 둘 수 없습니다" };
-  }
-  if (others.length < BALANCE.placement.maxPerSlot) return { action: "move" };
-
-  const grade = BALANCE.grades[unit.grade];
-  if (!grade.mergeInto) {
-    return { action: "invalid", reason: grade.name + " 등급은 더 이상 합성되지 않습니다" };
-  }
-  return { action: "merge" };
+  return getSlotFit(toSlot, unit);
 }
 
-// 유닛을 다른 칸으로 옮긴다. 같은 등급이 꽉 찬 칸이면 합성 → 다음 등급 랜덤 유닛 1명
+// 유닛을 다른 칸으로 옮긴다. 같은 캐릭터가 꽉 찬 칸이면 합성 → 다음 등급 랜덤 유닛 1명
 // 결과는 getDropResult와 같고, 합성이면 newUnit에 새 유닛이 들어 있다
 // 증강: doubled (이중 합성으로 두 단계 상승), refund (숙련된 합성으로 돌려받은 재료, grantUnit 결과)
 function moveUnit(fromSlot, unit, toSlot) {
@@ -1040,27 +1082,8 @@ function moveUnit(fromSlot, unit, toSlot) {
     removeFromSlot(fromSlot, unit);
     toSlot.units.push(unit);
   } else if (result.action === "merge") {
-    const materials = [...toSlot.units, unit];
     removeFromSlot(fromSlot, unit);
-
-    // 이중 합성: 확률로 한 단계 더 (최대 전설 = 더 합성 안 되는 등급에서 멈춤)
-    let nextGrade = BALANCE.grades[unit.grade].mergeInto;
-    const doubleChance = sumAug("doubleMergeChance");
-    if (doubleChance > 0 && BALANCE.grades[nextGrade].mergeInto && Math.random() < doubleChance) {
-      nextGrade = BALANCE.grades[nextGrade].mergeInto;
-      result.doubled = true;
-    }
-
-    const newUnit = createUnit(rollUnitType(nextGrade), nextGrade);
-    toSlot.units = [newUnit];
-    result.newUnit = newUnit;
-
-    // 숙련된 합성: 확률로 재료 1명을 돌려받음 (칸이 없으면 판매 가격만큼 골드)
-    const refundChance = sumAug("mergeRefundChance");
-    if (refundChance > 0 && Math.random() < refundChance) {
-      const material = pickRandom(materials);
-      result.refund = grantUnit(createUnit(material.type, material.grade));
-    }
+    Object.assign(result, mergeIntoSlot(toSlot, unit));
   }
   return result;
 }

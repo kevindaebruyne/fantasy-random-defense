@@ -832,7 +832,7 @@ let shownInfoKey = "";
 function renderInfoPanel() {
   shownInfoKey = getInfoKey(selectedUnit);
   if (!selectedUnit) {
-    elInfoContent.innerHTML = '<span class="muted">유닛 클릭: 정보 보기 · 드래그: 다른 칸으로 이동 (같은 등급 2명 칸에 놓으면 합성)</span>';
+    elInfoContent.innerHTML = '<span class="muted">유닛 클릭: 정보 보기 · 드래그: 다른 칸으로 이동 (같은 캐릭터 2명 칸에 놓으면 합성)</span>';
     btnSell.hidden = true;
     btnCloseInfo.hidden = true;
     return;
@@ -961,12 +961,20 @@ btnSummon.addEventListener("click", () => {
   if (!result) return;
   const grade = BALANCE.grades[result.unit.grade];
   const name = grade.name + " " + getUnitDisplayName(result.unit);
-  if (result.slot) {
+  if (result.slot && result.merged) {
+    // 같은 캐릭터 2명 칸에 들어가면서 합성됨
+    const m = result.merged;
+    const newGrade = BALANCE.grades[m.newUnit.grade];
+    let text = name + " 소환 → " + (m.doubled ? "이중 합성! " : "합성! ") + newGrade.name + " " + getUnitDisplayName(m.newUnit);
+    if (m.refund) text += " · 재료 반환: " + describeGrant(m.refund);
+    showMessage(text, newGrade.color, m.doubled || m.refund ? BALANCE.messages.boss : BALANCE.messages.normal);
+    Sound.play(m.newUnit.grade === "legendary" ? "summon_legendary" : "merge");
+  } else if (result.slot) {
     showMessage(name + " 소환!", grade.color);
     // 신화 소리는 game.js의 신화 등장 알림에서 나옴
     if (result.unit.grade !== "mythic") Sound.play("summon_" + result.unit.grade);
   } else {
-    showMessage(name + "을(를) 놓을 칸이 없어 소환이 취소되었습니다 (골드 그대로)");
+    showMessage("자리 없음 (" + name + ", 골드 반환)");
     Sound.play("error");
   }
 });
@@ -1017,7 +1025,12 @@ btnDebugAugment.addEventListener("click", () => debugOpenAugment());
 // 증강 보상으로 받은 유닛 설명 ("희귀 궁수" 또는 "빈 칸이 없어 30골드")
 function describeGrant(r) {
   const name = BALANCE.grades[r.unit.grade].name + " " + getUnitDisplayName(r.unit);
-  return r.slot ? name + " 획득" : "빈 칸이 없어 " + name + " 대신 " + r.gold + "골드";
+  if (!r.slot) return "자리가 없어 " + name + " 대신 " + r.gold + "골드";
+  if (r.merged) {
+    const m = r.merged;
+    return name + " 획득 → 합성! " + BALANCE.grades[m.newUnit.grade].name + " " + getUnitDisplayName(m.newUnit);
+  }
+  return name + " 획득";
 }
 
 // 증강 선택 화면: 선택 상태가 바뀔 때만 카드를 다시 만든다

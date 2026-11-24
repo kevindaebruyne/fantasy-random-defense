@@ -10,7 +10,8 @@
 //
 // 자동 플레이 방식
 //   - 웨이브 시작 → 받은 골드로 소환할 수 있는 만큼 소환
-//   - 합성할 수 있으면 합성 (같은 등급 1명짜리 칸끼리는 한 칸으로 모아 자리를 만듦)
+//   - 소환된 유닛은 게임 규칙대로 자리를 찾음 (빈 칸 → 같은 캐릭터 1명 칸 → 같은 캐릭터 2명 칸에서 합성)
+//   - 합성할 수 있으면 합성 (같은 캐릭터 1명짜리 칸끼리는 한 칸으로 모아 자리를 만듦)
 //   - 소환할 칸이 없으면 남는 골드로 강화 (공격력이 가장 많이 오르는 등급부터)
 //   - 증강은 3장 중 랜덤 선택, 새로고침은 안 씀
 // =============================================
@@ -65,14 +66,17 @@ function loadGame(seed) {
 
 // ---------- 자동 플레이 ----------
 
-// 합성 한 번 시도: 같은 등급 2명 칸이 있고, 다른 칸에 같은 등급이 있으면 끌어다 합성
+// 같은 캐릭터 = 같은 종류 + 같은 등급
+const sameChar = (a, b) => a.type === b.type && a.grade === b.grade;
+
+// 합성 한 번 시도: 같은 캐릭터 2명 칸이 있고, 다른 칸에 같은 캐릭터가 있으면 끌어다 합성
 // 1명짜리 칸에서 가져오는 걸 먼저 (빈 칸이 생기도록)
 function tryMerge(G) {
   const { game, api } = G;
   const fullSlots = game.slots.filter((s) => s.units.length === 2);
   for (const to of fullSlots) {
     const sources = game.slots
-      .filter((s) => s !== to && s.units.length > 0 && s.units[0].grade === to.units[0].grade)
+      .filter((s) => s !== to && s.units.length > 0 && sameChar(s.units[0], to.units[0]))
       .sort((a, b) => a.units.length - b.units.length);
     for (const from of sources) {
       if (api.getDropResult(from, from.units[0], to).action === "merge") {
@@ -84,13 +88,13 @@ function tryMerge(G) {
   return false;
 }
 
-// 같은 등급 1명짜리 칸 두 개를 한 칸으로 모아 빈 칸 만들기
+// 같은 캐릭터 1명짜리 칸 두 개를 한 칸으로 모아 빈 칸 만들기 (신화도 같은 신화끼리 모음)
 function tryConsolidate(G) {
   const { game, api } = G;
-  const singles = game.slots.filter((s) => s.units.length === 1 && s.units[0].grade !== "mythic");
+  const singles = game.slots.filter((s) => s.units.length === 1);
   for (let i = 0; i < singles.length; i++) {
     for (let j = i + 1; j < singles.length; j++) {
-      if (singles[i].units[0].grade !== singles[j].units[0].grade) continue;
+      if (!sameChar(singles[i].units[0], singles[j].units[0])) continue;
       if (api.getDropResult(singles[j], singles[j].units[0], singles[i]).action === "move") {
         api.moveUnit(singles[j], singles[j].units[0], singles[i]);
         return true;
@@ -123,7 +127,7 @@ function spendGold(G) {
     if (api.canSummon()) {
       const r = api.summonUnit();
       if (r && r.slot) continue;     // 소환 성공
-      // 뽑힌 등급을 놓을 칸이 없음 → 아래 강화로
+      // 뽑힌 유닛이 들어갈 자리가 없음 (소환 취소, 골드 그대로) → 아래 강화로
     }
     const grade = pickUpgrade(G);
     if (grade && api.upgradeGrade(grade)) continue;
