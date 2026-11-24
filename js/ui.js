@@ -1467,8 +1467,9 @@ function renderInfoPanel() {
   const price = getSellPrice(selectedUnit);
 
   elInfoContent.innerHTML =
-    '<span class="info-name" style="color:' + grade.color + '">' + getUnitDisplayName(selectedUnit) + "</span>" +
-    '<span>등급 <b style="color:' + grade.color + '">' + grade.name + "</b></span>" +
+    '<div class="info-stats">' +
+    '<span class="info-name grade-text" style="--grade-color:' + grade.color + '">' + getUnitDisplayName(selectedUnit) + "</span>" +
+    '<span>등급 <b class="grade-text" style="--grade-color:' + grade.color + '">' + grade.name + "</b></span>" +
     "<span>공격력 <b>" + fmt(stats.damage) + "</b>" +
     (stats.upgradeBonus > 0 ? ' <span class="upgraded">(+' + pct(stats.upgradeBonus) + " 강화)</span>" : "") +
     (stats.augmentBonus > 0 ? ' <span class="augmented">(+' + pct(stats.augmentBonus) + " 증강)</span>" : "") + "</span>" +
@@ -1479,7 +1480,8 @@ function renderInfoPanel() {
     (selectedUnit.buff > 0 ? '<span class="buffed">버프 +' + pct(selectedUnit.buff) + "</span>" : "") +
     (selectedUnit.disabledTime > 0 ? '<span class="disabled">' + (DISABLED_LOOKS[selectedUnit.disabledKind] || DISABLED_LOOKS.freeze).name + " (공격 불가)</span>" : "") +
     "<span>판매 가격 <b>" + price + "골드</b></span>" +
-    '<span class="ability">능력: ' + getAbilityText(selectedUnit) + "</span>";
+    "</div>" +
+    '<div class="ability">능력: ' + getAbilityText(selectedUnit) + "</div>";
   btnSell.textContent = "판매 (+" + price + "골드)";
   btnSell.hidden = false;
   btnCloseInfo.hidden = false;

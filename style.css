@@ -306,31 +306,44 @@ button.debug {
 }
 
 /* ---------- 유닛 정보창 ---------- */
+/* 높이 고정: 유닛 정보(능력치 최대 2줄 + 능력 설명 2줄) 기준.
+   안내 문장일 때도 같은 높이라 위아래 요소가 움직이지 않는다.
+   102px = 테두리 3*2 + 위아래 여백 7*2 + 내용 82 (능력치 20+2+20, 간격 4, 능력 18*2) */
 #infoPanel {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 52px;
+  height: 102px;
   padding: 7px 12px;
+  overflow: hidden;
 }
 
 #infoContent {
   display: flex;
+  flex-direction: column;
+  justify-content: center;  /* 안내 문장은 세로 가운데 */
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  height: 82px;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* 이름, 등급, 공격력...: 최대 2줄, 넘치면 숨김 */
+#infoContent .info-stats {
+  display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 16px;
-  flex: 1;
-  font-size: 14px;
+  gap: 2px 16px;
+  max-height: 42px;
+  overflow: hidden;
 }
 
-/* 밝은 등급 색 글자도 잘 보이게 픽셀 외곽선 */
-.outline,
-#infoContent .info-name,
-#infoContent b[style] {
-  text-shadow: 2px 0 var(--ink), -2px 0 var(--ink), 0 2px var(--ink), 0 -2px var(--ink);
-}
-
+/* 등급 색 글자: 외곽선 대신 등급 색을 조금 어둡게 해서 크림 바탕에서도 또렷하게 */
 #infoContent b { color: #b0480a; }
+#infoContent .grade-text { color: color-mix(in srgb, var(--grade-color) 70%, var(--ink)); }
 #infoContent .info-name { font-size: 18px; }
 #infoContent .upgraded { font-size: 12px; color: #2a6fd0; }
 #infoContent .augmented { font-size: 12px; color: #9a3fd0; }
@@ -338,7 +351,19 @@ button.debug {
 #infoContent .killbonus { color: #5a5ab0; }
 #infoContent .blessed { color: #b08a00; }
 #infoContent .disabled { color: #d03030; }
-#infoContent .ability { flex-basis: 100%; font-size: 13px; color: var(--ink-soft); }
+/* 능력 설명: 최대 2줄, 넘치면 … */
+#infoContent .ability {
+  flex: none;
+  font-size: 13px;
+  line-height: 18px;
+  max-height: 36px;
+  color: var(--ink-soft);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
 #infoContent .muted { font-size: 13px; color: var(--ink-soft); }
 
 #btnSell {
