@@ -526,3 +526,21 @@ button.debug:hover:not(:disabled) {
   background: linear-gradient(180deg, #a8a0c8, #6a6290 55%, #3a3458);
   border-color: #1a1630;
 }
+
+/* ---------- 개발자 패널 (DEBUG일 때만, 디자인은 나중에 정리) ---------- */
+.dev-panel {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  z-index: 50;
+  padding: 8px;
+  background: rgba(20, 22, 34, 0.92);
+  border: 1px dashed #a8acc4;
+  border-radius: 6px;
+  color: #d8dae8;
+  font-size: 12px;
+}
+.dev-title { font-weight: bold; margin-bottom: 4px; }
+.dev-row { display: flex; gap: 4px; align-items: center; margin-top: 4px; }
+.dev-panel select, .dev-panel input[type="number"], .dev-panel button { font-size: 12px; }
+.dev-panel input[type="number"] { width: 56px; }

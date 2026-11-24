@@ -3,7 +3,7 @@
 // 밸런스 조정은 이 파일만 수정한다.
 // =============================================
 
-// 테스트용 버튼("다음 보스로 건너뛰기", "골드 +1000")을 보이게 하려면 true
+// 개발자 패널(유닛/보스 소환, 웨이브 이동, 골드, 무적, 증강 열기)을 보이게 하려면 true
 const DEBUG = false;
 
 const BALANCE = {
@@ -26,7 +26,7 @@ const BALANCE = {
       { col: 18, row: 8 },
     ],
 
-    // 유닛 배치 칸 (길 바로 옆, 첫 맵은 16칸)
+    // 유닛 배치 칸 (길 바로 옆, 첫 맵은 20칸)
     slots: [
       { col: 2,  row: 2 },
       { col: 4,  row: 3 },
@@ -44,6 +44,10 @@ const BALANCE = {
       { col: 14, row: 6 },
       { col: 15, row: 7 },
       { col: 16, row: 9 },
+      { col: 4,  row: 1 },
+      { col: 2,  row: 7 },
+      { col: 9,  row: 6 },
+      { col: 12, row: 7 },
     ],
   },
 
@@ -98,6 +102,7 @@ const BALANCE = {
   //   궁수     shots: 화살 수 (화살마다 다른 몬스터), attackSpeedBonus: 공속 증가
   //   기사     stun: 기절 시간(초), stunAll: 사거리 안 몬스터 전부 기절 (범위 = 기사 사거리)
   //   버퍼     buffRange: 버프 범위(칸), buffBonus: 공격력·공속 증가 (여러 버퍼면 더함, 상한은 아래 buffer.stackCap)
+  //            버퍼는 희귀 값(rare)이 따로 있다 (다른 유닛은 희귀 = normal)
   //   번개술사 chain: 연쇄 수(첫 대상 포함), chainRange: 다음 대상까지 최대 거리(칸), shock: 감전(정지) 시간
   //   저격수   bossBonus: 보스 추가 피해, critChance: 치명타 확률, critMul: 치명타 배율
   //   폭탄병   splash: 폭발 반지름(칸), fireDuration: 불길 지속(초), fireDpsRatio: 불길 초당 피해 (공격력 대비)
@@ -124,8 +129,9 @@ const BALANCE = {
       name: "버퍼", legendaryName: "대현자", damage: 5, attackSpeed: 1.0, range: 3, color: "#3fae6a", symbol: "버",
       ability: {
         normal:    { buffRange: 3, buffBonus: 0.10 },
-        epic:      { buffRange: 3, buffBonus: 0.20 },
-        legendary: { buffRange: 4, buffBonus: 0.35 },
+        rare:      { buffRange: 3, buffBonus: 0.15 },
+        epic:      { buffRange: 3, buffBonus: 0.25 },
+        legendary: { buffRange: 3, buffBonus: 0.40 },
       },
     },
     lightning: {

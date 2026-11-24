@@ -85,11 +85,6 @@
     <div id="controls">
       <button id="btnWave">다음 웨이브</button>
       <button id="btnRestart">다시 시작</button>
-      <button id="btnSimulate" class="debug">확률 테스트 (콘솔)</button>
-      <button id="btnDebugBoss" class="debug" hidden>다음 보스로 건너뛰기</button>
-      <button id="btnDebugGold" class="debug" hidden>골드 +1000</button>
-      <button id="btnDebugMythic" class="debug" hidden>신화 소환</button>
-      <button id="btnDebugAugment" class="debug" hidden>증강 선택 열기</button>
       <span id="message"></span>
     </div>
 
@@ -98,6 +93,32 @@
       <div id="infoContent"></div>
       <button id="btnSell" hidden>판매</button>
       <button id="btnCloseInfo" class="debug" hidden>닫기</button>
+    </div>
+  </div>
+
+  <!-- 개발자 패널 (balance.js의 DEBUG가 true일 때만 보임) -->
+  <div id="devPanel" class="dev-panel" hidden>
+    <div class="dev-title">개발자 패널</div>
+    <div class="dev-row">
+      <select id="devUnitType"></select>
+      <select id="devUnitGrade"></select>
+      <button id="devSummon">유닛 소환</button>
+    </div>
+    <div class="dev-row">
+      <select id="devBossType"></select>
+      <button id="devSpawnBoss">보스 등장</button>
+    </div>
+    <div class="dev-row">
+      <input id="devWave" type="number" min="1" value="1">
+      <button id="devJumpWave">웨이브 이동</button>
+    </div>
+    <div class="dev-row">
+      <button id="devGold">골드 +1000</button>
+      <label><input id="devInvincible" type="checkbox"> 무적</label>
+    </div>
+    <div class="dev-row">
+      <button id="devAugment">증강 선택 열기</button>
+      <button id="devSimulate">확률 테스트 (콘솔)</button>
     </div>
   </div>
 

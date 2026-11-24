@@ -755,13 +755,8 @@ const elInfoContent = document.getElementById("infoContent");
 const btnSummon = document.getElementById("btnSummon");
 const btnWave = document.getElementById("btnWave");
 const btnRestart = document.getElementById("btnRestart");
-const btnSimulate = document.getElementById("btnSimulate");
 const btnSell = document.getElementById("btnSell");
 const btnCloseInfo = document.getElementById("btnCloseInfo");
-const btnDebugBoss = document.getElementById("btnDebugBoss");
-const btnDebugGold = document.getElementById("btnDebugGold");
-const btnDebugMythic = document.getElementById("btnDebugMythic");
-const btnDebugAugment = document.getElementById("btnDebugAugment");
 const elAugmentOverlay = document.getElementById("augmentOverlay");
 const elAugmentTitle = document.getElementById("augmentTitle");
 const elAugmentCards = document.getElementById("augmentCards");
@@ -789,12 +784,6 @@ document.getElementById("totalWaves").textContent = BALANCE.wave.totalWaves;
 document.getElementById("slotsTotal").textContent = BALANCE.map.slots.length;
 btnSummon.textContent = "소환 (" + getSummonCost() + "골드)";
 
-// 테스트용 버튼은 DEBUG가 true일 때만 보임
-btnDebugAugment.hidden = !DEBUG;
-btnDebugBoss.hidden = !DEBUG;
-btnDebugGold.hidden = !DEBUG;
-btnDebugMythic.hidden = !DEBUG;
-btnDebugGold.textContent = "골드 +" + BALANCE.debug.goldAmount;
 
 // 버튼 옆에 잠깐 안내 문구 표시 (duration: 초)
 let messageTimer = null;
@@ -882,17 +871,13 @@ function updateHud() {
     elShieldStat.classList.toggle("used", left === 0);
   }
   const interact = isGameRunning();   // 시작 전이거나 일시정지면 버튼도 잠금
-  btnDebugMythic.disabled = !canInteract() || getEmptySlots().length === 0;
   btnSummon.disabled = !interact || !canSummon();
   const summonText = "소환 (" + getSummonCost() + "골드)";
   if (btnSummon.textContent !== summonText) btnSummon.textContent = summonText;
   updateUpgradePanel();
   btnSell.disabled = !canInteract();
-  btnDebugAugment.disabled = !canInteract();
   renderAugmentOverlay();
   renderAugmentList();
-  btnDebugBoss.disabled = !canInteract() || game.wave >= BALANCE.wave.totalWaves;
-  btnDebugGold.disabled = !canInteract();
   flushGameEvents();
   flushSounds();
   renderScreens();
@@ -997,28 +982,80 @@ btnSell.addEventListener("click", () => {
 
 btnCloseInfo.addEventListener("click", () => selectUnit(null));
 
-btnSimulate.addEventListener("click", () => {
-  simulateSummons();
-  showMessage("콘솔(F12)에 결과를 출력했습니다", "#a8acc4");
-});
-
 btnWave.addEventListener("click", () => {
   if (!isGameRunning() || !canStartNextWave()) return;
   startNextWave();
   Sound.play("click");
 });
 
-btnDebugBoss.addEventListener("click", () => {
-  if (debugSkipToNextBoss()) {
-    showMessage("다음 웨이브가 보스 웨이브(" + (game.wave + 1) + ")입니다", "#a8acc4");
+// ---------- 개발자 패널 (DEBUG가 true일 때만) ----------
+
+function setupDevPanel() {
+  const panel = document.getElementById("devPanel");
+  if (!DEBUG) {
+    panel.remove(); // false면 완전히 숨김
+    return;
   }
-});
+  panel.hidden = false;
+  const $ = (id) => document.getElementById(id);
+  const addOption = (select, value, text) => {
+    const o = document.createElement("option");
+    o.value = value;
+    o.textContent = text;
+    select.appendChild(o);
+  };
 
-btnDebugMythic.addEventListener("click", () => {
-  if (!debugSummonMythic()) showMessage("빈 칸이 없습니다");
-});
+  // 유닛 종류: 7종 + 신화 5종 (신화를 고르면 등급은 신화로 고정)
+  const typeSel = $("devUnitType");
+  const gradeSel = $("devUnitGrade");
+  for (const [key, u] of Object.entries(BALANCE.units)) addOption(typeSel, key, u.name);
+  for (const [key, u] of Object.entries(BALANCE.mythicUnits)) addOption(typeSel, "mythic:" + key, "[신화] " + u.name);
+  for (const [key, g] of Object.entries(BALANCE.grades)) if (key !== "mythic") addOption(gradeSel, key, g.name);
+  typeSel.addEventListener("change", () => { gradeSel.disabled = typeSel.value.startsWith("mythic:"); });
 
-btnDebugAugment.addEventListener("click", () => debugOpenAugment());
+  $("devSummon").addEventListener("click", () => {
+    const isMythic = typeSel.value.startsWith("mythic:");
+    const type = isMythic ? typeSel.value.slice(7) : typeSel.value;
+    const r = debugSummonUnit(type, isMythic ? "mythic" : gradeSel.value);
+    if (!r) return;
+    if (!r.slot) showMessage("자리 없음");
+    else if (r.merged) showMessage("소환 → 합성! " + BALANCE.grades[r.merged.newUnit.grade].name + " " + getUnitDisplayName(r.merged.newUnit), "#a8acc4");
+    else showMessage(BALANCE.grades[r.unit.grade].name + " " + getUnitDisplayName(r.unit) + " 소환", "#a8acc4");
+  });
+
+  // 보스: 4종
+  const bossSel = $("devBossType");
+  for (const [wave, key] of Object.entries(BALANCE.boss.waves)) addOption(bossSel, key, wave + "웨이브 " + BALANCE.bosses[key].name);
+  $("devSpawnBoss").addEventListener("click", () => debugSpawnBoss(bossSel.value));
+
+  // 웨이브 이동
+  const waveInput = $("devWave");
+  waveInput.max = BALANCE.wave.totalWaves;
+  $("devJumpWave").addEventListener("click", () => {
+    if (debugJumpToWave(Number(waveInput.value))) {
+      showMessage("다음 웨이브: " + (game.wave + 1) + " (\"다음 웨이브\" 버튼으로 시작)", "#a8acc4");
+    } else {
+      showMessage("1~" + BALANCE.wave.totalWaves + " 사이 숫자를 넣으세요");
+    }
+  });
+
+  $("devGold").textContent = "골드 +" + BALANCE.debug.goldAmount;
+  $("devGold").addEventListener("click", () => {
+    debugAddGold();
+    showMessage("골드 +" + BALANCE.debug.goldAmount, "#ffd76a");
+  });
+
+  const invincible = $("devInvincible");
+  invincible.checked = !!game.debugInvincible;
+  invincible.addEventListener("change", () => { game.debugInvincible = invincible.checked; });
+
+  $("devAugment").addEventListener("click", () => debugOpenAugment());
+  $("devSimulate").addEventListener("click", () => {
+    simulateSummons();
+    showMessage("콘솔(F12)에 결과를 출력했습니다", "#a8acc4");
+  });
+}
+setupDevPanel();
 
 // ---------- 증강 ----------
 
@@ -1094,11 +1131,6 @@ function renderAugmentList() {
     elAugmentItems.appendChild(chip);
   }
 }
-
-btnDebugGold.addEventListener("click", () => {
-  debugAddGold();
-  showMessage("골드 +" + BALANCE.debug.goldAmount, "#ffd76a");
-});
 
 // 처음 상태로 다시 시작 (시작 화면은 건너뛰고 바로 게임)
 function restartGame() {

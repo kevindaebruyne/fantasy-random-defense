@@ -35,6 +35,7 @@ const game = {
   finalBossKilled: false, // 마지막 웨이브 보스를 잡았는지 (클리어 조건)
   shieldsUsed: 0,    // 이번 웨이브에 쓴 세라피나 보호막 수
   augments: [],      // 고른 증강 id 목록
+  debugInvincible: false, // 개발자 패널 무적 (다시 시작해도 유지)
   augmentChoice: null, // 증강 선택 중이면 { tier, cards: [id], rerollsLeft } (이때 게임은 멈춤)
   prismOffered: false, // 프리즘 증강이 한 번이라도 나왔는지 (프리즘 보정용)
   lastSellCopy: null,  // 마지막 판매에서 연금술사로 받은 결과
@@ -203,10 +204,11 @@ function getMonsterData(m) {
 }
 
 // 몬스터 1마리 생성. from이 있으면 그 몬스터 자리에서 출발 (고블린 족장의 졸개 소환)
-function spawnMonster(typeKey, from = null) {
+// hpWave: 체력 기준 웨이브 (보통은 지금 웨이브, 개발자 모드 보스 소환은 원래 보스 웨이브)
+function spawnMonster(typeKey, from = null, hpWave = game.wave) {
   const data = BALANCE.monsters[typeKey] || BALANCE.bosses[typeKey];
   const start = BALANCE.map.path[0];
-  const hp = Math.round(getWaveHp(game.wave) * data.hpMul);
+  const hp = Math.round(getWaveHp(hpWave) * data.hpMul);
 
   const m = {
     type: typeKey,
@@ -341,6 +343,12 @@ function monsterEscaped(m) {
   if (isBoss(m)) {
     const reduced = getAugmentEffects().filter((e) => e.bossLifeDamage !== undefined).map((e) => e.bossLifeDamage);
     if (reduced.length > 0) lifeDamage = Math.min(lifeDamage, ...reduced);
+  }
+
+  // 개발자 모드 무적: 생명력이 줄지 않음
+  if (game.debugInvincible) {
+    addEffect({ type: "text", text: "무적", x: m.x - 0.5, y: m.y - 0.6, color: "#a8acc4", time: BALANCE.effects.text });
+    return;
   }
 
   if (isShieldReady()) {
@@ -604,12 +612,12 @@ function debugOpenAugment() {
   return true;
 }
 
-// 다음 보스 웨이브 바로 앞으로 건너뛰기 (지금 웨이브 몬스터는 정리)
-function debugSkipToNextBoss() {
+// 원하는 웨이브로 이동: 다음에 시작하는 웨이브가 wave가 된다 (지금 웨이브 몬스터는 정리)
+function debugJumpToWave(wave) {
   if (!canAct()) return false;
-  const next = Object.keys(BALANCE.boss.waves).map(Number).sort((a, b) => a - b).find((w) => w > game.wave);
-  if (!next) return false;
-  game.wave = next - 1;
+  wave = Math.floor(wave);
+  if (!(wave >= 1 && wave <= BALANCE.wave.totalWaves)) return false;
+  game.wave = wave - 1;
   game.waveActive = false;
   game.monsters = [];
   game.projectiles = [];
@@ -623,15 +631,22 @@ function debugAddGold() {
   game.gold += BALANCE.debug.goldAmount;
 }
 
-// 빈 칸에 랜덤 신화 1명 (골드 소모 없음). 빈 칸이 없으면 null
-function debugSummonMythic() {
+// 고른 유닛 무료 소환 (자리 찾기는 일반 소환과 같음). 결과: null (불가) | { unit, slot, merged } (slot이 null이면 자리 없음)
+function debugSummonUnit(typeKey, gradeKey) {
   if (!canAct()) return null;
-  const empty = getEmptySlots();
-  if (empty.length === 0) return null;
-  const unit = createUnit(rollUnitType("mythic"), "mythic");
-  pickRandom(empty).units.push(unit);
-  announceMythic(unit);
-  return unit;
+  const unit = createUnit(typeKey, gradeKey);
+  const slot = findPlaceSlot(unit);
+  if (!slot) return { unit, slot: null, merged: null };
+  const merged = placeNewUnit(slot, unit);
+  if (gradeKey === "mythic") announceMythic(unit);
+  return { unit, slot, merged };
+}
+
+// 보스 바로 등장 (체력은 원래 그 보스 웨이브 기준)
+function debugSpawnBoss(bossKey) {
+  if (!canAct()) return null;
+  const bossWave = Number(Object.keys(BALANCE.boss.waves).find((w) => BALANCE.boss.waves[w] === bossKey));
+  return spawnMonster(bossKey, null, bossWave);
 }
 
 // ---------- 신화 ----------
@@ -777,7 +792,9 @@ function getAbility(unit) {
     base = BALANCE.mythicUnits[unit.type].ability;
   } else {
     const tiers = BALANCE.units[unit.type].ability;
-    base = unit.grade === "legendary" ? tiers.legendary : unit.grade === "epic" ? tiers.epic : tiers.normal;
+    // 희귀는 rare 값이 있으면 그것, 없으면 일반과 같은 normal
+    base = unit.grade === "legendary" ? tiers.legendary : unit.grade === "epic" ? tiers.epic
+      : unit.grade === "rare" && tiers.rare ? tiers.rare : tiers.normal;
   }
   if (game.augments.length === 0) return base;
 
