@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>도감 - 판타지 랜덤 디펜스 (게임에서는 사용 안 함)</title>
+<!-- 증강 카드 모양을 게임과 똑같이 하려고 게임 style.css를 그대로 불러온다 -->
+<link rel="stylesheet" href="../style.css">
+<style>
+/* 게임 style.css의 body(가운데 정렬)를 도감용으로 덮어씀 */
+body { display: block; padding: 20px; }
+.wrap { max-width: 1240px; margin: 0 auto; }
+.px { clip-path: polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px)); }
+h1 { font-size: 26px; font-weight: normal; margin: 0 0 4px; }
+.sub { font-size: 13px; color: var(--ink-soft); margin: 0 0 10px; }
+.lbl { display: inline-block; background: var(--ink); color: #ffd98a; font-size: 15px; padding: 5px 12px; margin: 26px 0 10px; }
+.note { font-size: 12px; color: var(--ink-soft); margin: -4px 0 10px; }
+.box { background: var(--paper); border: 3px solid var(--ink); padding: 8px; text-align: center; }
+.box canvas { display: block; margin: 0 auto 4px; image-rendering: pixelated; image-rendering: crisp-edges; }
+.name { font-size: 15px; }
+.grade { font-size: 12px; }
+.stat { font-size: 12px; color: var(--ink-soft); line-height: 1.5; }
+.ability { font-size: 12px; line-height: 1.5; margin-top: 2px; }
+.unit-row { display: grid; grid-template-columns: 90px repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; align-items: stretch; }
+.row-title { display: flex; align-items: center; justify-content: center; font-size: 16px; background: #ffd98a; border: 3px solid var(--ink); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.cards { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.tier-title { font-size: 15px; margin: 10px 0 6px; }
+.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(396px, 1fr)); gap: 10px; }
+.fx-cell { background: var(--paper); border: 3px solid var(--ink); padding: 6px; }
+.fx-cell canvas { display: block; width: 384px; height: 240px; border: 3px solid var(--ink); image-rendering: pixelated; image-rendering: crisp-edges; }
+.fx-cell .name { margin-top: 4px; font-size: 14px; }
+.fx-cell .stat { font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>판타지 랜덤 디펜스 도감</h1>
+  <p class="sub">게임이 쓰는 그림 코드(sprites.js, draw.js)와 숫자(balance.js)를 그대로 불러와서 그린다. 데이터가 바뀌면 여기도 자동으로 바뀐다.</p>
+
+  <span class="lbl px">1. 유닛 7종 × 4등급</span>
+  <p class="note">공격력은 등급 배율을 곱한 값 (강화·버프·증강 없음)</p>
+  <div id="units"></div>
+
+  <span class="lbl px">2. 신화 유닛 5종</span>
+  <div id="mythics" class="grid"></div>
+
+  <span class="lbl px">3. 몬스터</span>
+  <div id="monsters" class="grid"></div>
+
+  <span class="lbl px">4. 보스 4종</span>
+  <div id="bosses" class="grid"></div>
+
+  <span class="lbl px">5. 증강 카드</span>
+  <div id="augments"></div>
+
+  <span class="lbl px">6. 이펙트 시연</span>
+  <p class="note">게임 판정은 돌리지 않고, 가짜 위치와 타이머로 이펙트만 반복한다 (허수아비 = 일반 몬스터 그림)</p>
+  <div id="fx" class="fx-grid"></div>
+</div>
+
+<script src="../js/balance.js"></script>
+<script src="../js/sprites.js"></script>
+<script src="../js/draw.js"></script>
+<script>
+// =============================================
+// 도감 스크립트
+// draw.js의 그리기 함수가 쓰는 이름(ctx, canvas, game 등)을 여기서 정해 준다.
+// 이펙트 칸마다 ctx/canvas/game을 바꿔 끼워서 같은 함수로 그린다.
+// =============================================
+
+const TILE = BALANCE.map.tileSize;
+const PX_FONT = "Galmuri11, sans-serif";
+let canvas = null;
+let ctx = null;
+let game = { monsters: [], projectiles: [], effects: [], fires: [], slots: [], augments: [] };
+let selectedUnit = null;
+const ZOOM = 2; // 그림 확대 배수 (CSS로 키움, 픽셀이 흐려지지 않게)
+
+Sprites.preload("../assets/");
+
+// ---------- game.js 대신 쓰는 간단한 함수 (판정 없음, 그리기에 필요한 값만) ----------
+
+function isBoss(m) { return !!(BALANCE.bosses[m.type] && BALANCE.bosses[m.type].isBoss); }
+function isStopped(m) { return m.stunTime > 0 || m.shockTime > 0 || m.freezeTime > 0 || m.timeStopTime > 0; }
+function getSlowAmount(m) { return m.slows.reduce((max, s) => Math.max(max, s.amount), 0); }
+function getDamageTakenMul() { return 1; }
+function getMonsterSpeed(m) { return m.speed * (1 - getSlowAmount(m)); }
+function mulAug() { return 1; } // 증강 없음
+// 특수 능력 수치 (game.js getAbility와 같은 규칙, 증강 없음)
+function getAbility(unit) {
+  if (unit.grade === "mythic") return BALANCE.mythicUnits[unit.type].ability;
+  const t = BALANCE.units[unit.type].ability;
+  return unit.grade === "legendary" ? t.legendary : unit.grade === "epic" ? t.epic : unit.grade === "rare" && t.rare ? t.rare : t.normal;
+}
+function getUnitPos(slot, index) {
+  const cx = slot.col + 0.5, cy = slot.row + 0.5;
+  if (slot.units.length < 2) return { x: cx, y: cy };
+  return { x: cx + (index === 0 ? -0.22 : 0.22), y: cy };
+}
+function findSlotOfUnit(unit) { return game.slots.find((s) => s.units.includes(unit)) || null; }
+// 아스칼 브레스: 도감 칸에서는 길이 가로 한 줄 (progress = x 좌표)
+function getPathPoint(d) { return { x: d, y: game.pathY || 1.5 }; }
+
+// ---------- 데이터 읽기 ----------
+
+const GRADE_ORDER = ["common", "rare", "epic", "legendary"];
+function makeUnit(type, grade) {
+  return { type, grade, buff: 0, disabledTime: 0, disabledKind: null };
+}
+function unitData(unit) { return unit.grade === "mythic" ? BALANCE.mythicUnits[unit.type] : BALANCE.units[unit.type]; }
+function unitName(unit) {
+  const d = unitData(unit);
+  return unit.grade === "legendary" ? d.legendaryName : d.name;
+}
+function unitStats(unit) {
+  const d = unitData(unit);
+  const a = getAbility(unit);
+  const mul = unit.grade === "mythic" ? 1 : BALANCE.grades[unit.grade].statMul;
+  return { damage: d.damage * mul, attackSpeed: d.attackSpeed * (1 + (a.attackSpeedBonus || 0)), range: d.range };
+}
+function statLine(unit) {
+  const s = unitStats(unit);
+  return "공격력 " + fmt(s.damage) + " · 공속 " + fmt(s.attackSpeed) + " · 사거리 " + (s.range === Infinity ? "맵 전체" : s.range + "칸");
+}
+// 보스 웨이브 (balance.js boss.waves에서 찾기)
+function bossWave(type) {
+  return Object.keys(BALANCE.boss.waves).filter((w) => BALANCE.boss.waves[w] === type).join(", ");
+}
+// 보스 특수 능력 요약 (balance.js 수치로 만든다)
+function bossAbilityText(type) {
+  const b = BALANCE.bosses[type];
+  const a = b.ability || {};
+  const parts = [];
+  if (b.immuneSlow || b.immuneFreeze) parts.push([b.immuneSlow && "둔화", b.immuneFreeze && "얼림"].filter(Boolean).join("·") + " 면역");
+  if (a.summonAt) parts.push("체력 " + a.summonAt.map(pct).join(", ") + "에서 " + BALANCE.monsters[a.summonType].name + " " + a.summonCount + "마리 소환");
+  if (a.freezeInterval) parts.push(a.freezeInterval + "초마다 " + a.freezeRange + "칸 안 유닛 1명 " + a.freezeDuration + "초 얼림");
+  if (a.absorbRange) parts.push("영혼 흡수: " + a.absorbRange + "칸 안 몬스터가 죽으면 체력 " + pct(a.absorbHeal) + " 회복, 받는 피해 -" + pct(a.absorbArmor) + " (최대 -" + pct(a.maxArmor) + ")");
+  if (a.curseInterval) parts.push(a.curseInterval + "초마다 유닛 1명 " + a.curseDuration + "초 저주 (공격 불가)");
+  if (a.armorBelow) parts.push("체력 " + pct(a.armorBelow) + " 이하에서 받는 피해 -" + pct(a.armorReduction));
+  if (a.breathInterval) parts.push(a.breathInterval + "초마다 배치 칸 가로 한 줄 " + a.breathDuration + "초 화염 (공격 불가)");
+  if (a.enrageBelow) parts.push("체력 " + pct(a.enrageBelow) + " 이하에서 이동속도 " + a.enrageSpeedMul + "배");
+  return parts;
+}
+
+// ---------- 화면 조각 만들기 ----------
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function makeCanvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  c.style.width = w * ZOOM + "px";
+  c.style.height = h * ZOOM + "px";
+  const g = c.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  return { c, g };
+}
+
+// 매 프레임 다시 그리는 그림 목록 (숨쉬기, 오라, 통통 튀기)
+const portraits = [];
+
+// 유닛 그림 칸 (게임과 같은 Sprites.drawUnit, 1명일 때 크기 s = 3)
+function unitBox(unit) {
+  const box = el("div", "box px");
+  const { c, g } = makeCanvas(84, 84);
+  const seed = Math.random() * 10;
+  const color = BALANCE.grades[unit.grade].color;
+  portraits.push((now) => {
+    g.clearRect(0, 0, c.width, c.height);
+    Sprites.drawUnit(g, unit, color, 42, 70, 3, now, {}, seed);
+  });
+  box.appendChild(c);
+  const grade = el("div", "grade", BALANCE.grades[unit.grade].name);
+  grade.style.color = color === "#b0b0b0" ? "var(--ink-soft)" : color;
+  box.appendChild(grade);
+  box.appendChild(el("div", "name", unitName(unit)));
+  box.appendChild(el("div", "stat", statLine(unit)));
+  box.appendChild(el("div", "ability", getAbilityText(unit)));
+  return box;
+}
+
+// 몬스터/보스 그림 칸 (게임과 같은 Sprites.drawMonster)
+function monsterBox(type, lines) {
+  const box = el("div", "box px");
+  const boss = isBoss({ type });
+  const { c, g } = makeCanvas(boss ? 110 : 84, boss ? 96 : 64);
+  const m = { type, progress: Math.random() * 3 };
+  portraits.push((now) => {
+    g.clearRect(0, 0, c.width, c.height);
+    Sprites.drawMonster(g, m, c.width / 2, c.height - (boss ? 26 : 16), now, "", true);
+  });
+  box.appendChild(c);
+  const data = BALANCE.bosses[type] || BALANCE.monsters[type];
+  box.appendChild(el("div", "name", data.name));
+  for (const [cls, text] of lines) box.appendChild(el("div", cls, text));
+  return box;
+}
+
+// 1. 유닛 7종 × 4등급
+for (const type of Object.keys(BALANCE.units)) {
+  const row = el("div", "unit-row");
+  row.appendChild(el("div", "row-title px", BALANCE.units[type].name));
+  for (const grade of GRADE_ORDER) row.appendChild(unitBox(makeUnit(type, grade)));
+  document.getElementById("units").appendChild(row);
+}
+
+// 2. 신화 5종
+for (const type of Object.keys(BALANCE.mythicUnits)) document.getElementById("mythics").appendChild(unitBox(makeUnit(type, "mythic")));
+
+// 3. 몬스터
+for (const [type, d] of Object.entries(BALANCE.monsters)) {
+  document.getElementById("monsters").appendChild(monsterBox(type, [
+    ["stat", "체력 ×" + d.hpMul + " · 이동속도 " + d.speed + "칸/초"],
+    ["stat", "출구 도달 시 생명력 -" + d.lifeDamage],
+  ]));
+}
+
+// 4. 보스
+for (const [type, d] of Object.entries(BALANCE.bosses)) {
+  const lines = [["grade", bossWave(type) + "웨이브 보스"], ["stat", "체력 ×" + d.hpMul + " · 출구 도달 시 생명력 -" + d.lifeDamage]];
+  for (const t of bossAbilityText(type)) lines.push(["ability", t]);
+  document.getElementById("bosses").appendChild(monsterBox(type, lines));
+}
+
+// 5. 증강 (게임과 같은 makeAugmentCard)
+for (const [tierKey, tier] of Object.entries(BALANCE.augments.tiers)) {
+  const list = BALANCE.augments.list.filter((a) => a.tier === tierKey);
+  const title = el("div", "tier-title", tier.name + " (" + list.length + "개)");
+  document.getElementById("augments").appendChild(title);
+  const wrap = el("div", "cards");
+  for (const aug of list) wrap.appendChild(makeAugmentCard(aug));
+  document.getElementById("augments").appendChild(wrap);
+}
+
+// =============================================
+// 6. 이펙트 시연
+// 칸마다 가짜 game 상태(유닛, 허수아비, 투사체, 효과)와 이펙트 목록(파편, 모양, 숫자)을 따로 가진다.
+// =============================================
+
+const CELL_W = 192, CELL_H = 120; // 4칸 × 2.5칸
+const cells = [];
+
+function makeMonster(type, x, y) {
+  const d = BALANCE.bosses[type] || BALANCE.monsters[type];
+  return { type, x, y, home: { x, y }, hp: 100, maxHp: 100, speed: d.speed, progress: x, stunTime: 0, shockTime: 0, freezeTime: 0, timeStopTime: 0, burnTime: 0, slows: [], gone: false };
+}
+
+// opts: units [[종류, 등급, col, row]], monsters [[종류, x, y]], every(초), act(cell), setup(cell), pathY
+function addCell(name, desc, opts) {
+  const box = el("div", "fx-cell px");
+  const c = document.createElement("canvas");
+  c.width = CELL_W;
+  c.height = CELL_H;
+  const g = c.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  box.appendChild(c);
+  box.appendChild(el("div", "name", name));
+  if (desc) box.appendChild(el("div", "stat", desc));
+  document.getElementById("fx").appendChild(box);
+
+  const cell = {
+    canvas: c, ctx: g, every: opts.every || 1.2, t: 0, next: opts.delay || 0.3, count: 0, act: opts.act || (() => {}),
+    respawn: [],
+    game: { monsters: [], projectiles: [], effects: [], fires: [], slots: [], augments: [], pathY: opts.pathY },
+    fx: { particles: [], numbers: [], shapes: [] },
+  };
+  for (const [type, grade, col, row] of opts.units || []) cell.game.slots.push({ col, row, units: [makeUnit(type, grade)] });
+  for (const [type, x, y] of opts.monsters || []) cell.game.monsters.push(makeMonster(type, x, y));
+  cell.unit = cell.game.slots[0] && cell.game.slots[0].units[0];
+  cell.slot = cell.game.slots[0];
+  if (opts.setup) opts.setup(cell);
+  cells.push(cell);
+  return cell;
+}
+
+// 게임 game.js의 addEffect와 같은 모양
+function addEffect(e) {
+  e.maxTime = e.time;
+  game.effects.push(e);
+}
+function unitPos(slot) { return getUnitPos(slot, 0); }
+function alive() { return game.monsters.filter((m) => !m.gone && !isBoss(m)); }
+
+// 공격: 공격 모션 + 투사체 (game.js의 fireProjectile과 같은 모양). onHit은 맞았을 때 할 일
+function shoot(slot, target, onHit, unit = slot.units[0]) {
+  const o = unitPos(slot);
+  handleVfx("attack", { unit, x: o.x, y: o.y, target });
+  game.projectiles.push({
+    x: o.x, y: o.y, target, originX: o.x, originY: o.y, range: unitStats(unit).range,
+    unit, unitType: unit.type, isMythic: unit.grade === "mythic", color: unitData(unit).color,
+    angle: Math.atan2(target.y - o.y, target.x - o.x), onHit,
+  });
+}
+
+// 피해: 숫자 + 하얀 깜빡임 (허수아비 체력은 조금씩 줄다가 다시 참)
+function hit(m, unit, opts = {}) {
+  if (m.gone) return;
+  let amount = opts.amount || unitStats(unit).damage;
+  if (opts.crit) {
+    const a = getAbility(unit);
+    amount *= a.critMul || 3;
+    handleVfx("crit", { m });
+    addEffect({ type: "text", text: "치명타!", x: m.x, y: m.y - 0.5, color: "#ff5a5a", time: BALANCE.effects.text });
+  }
+  handleVfx("hit", { m, amount });
+  m.hp -= opts.kill ? m.hp : 9;
+  if (m.hp <= 0) kill(m);
+}
+function kill(m) {
+  handleVfx("kill", { m });
+  m.gone = true;
+  current.respawn.push({ m, at: current.t + 0.9 });
+}
+function refill(m) {
+  Object.assign(m, { gone: false, hp: m.maxHp, x: m.home.x, y: m.home.y, stunTime: 0, shockTime: 0, freezeTime: 0, burnTime: 0, slows: [] });
+}
+
+// ----- 유닛 7종 기본 공격 -----
+const D1 = [["normal", 3.1, 1.5]];
+const D3 = [["normal", 2.6, 1.0], ["normal", 3.3, 1.7], ["normal", 2.4, 2.0]];
+
+addCell("궁수 - 화살", BALANCE.units.archer.name, { units: [["archer", "common", 0, 1]], monsters: D1, every: 1 / BALANCE.units.archer.attackSpeed,
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => hit(p.target, p.unit)) });
+
+addCell("기사 - 베기, 기절", BALANCE.units.knight.name, { units: [["knight", "common", 1, 1]], monsters: [["normal", 2.7, 1.5]], every: 1.25,
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => { hit(p.target, p.unit); p.target.stunTime = getAbility(p.unit).stun * 3; }) });
+
+addCell("버퍼 - 버프 파동", "옆 유닛 머리 위 초록 화살표 = 버프 받는 중", { units: [["buffer", "common", 0, 1], ["archer", "common", 1, 0.6]], monsters: D1, every: 1,
+  setup: (c) => (c.game.slots[1].units[0].buff = getAbility(c.unit).buffBonus),
+  act: (c) => { shoot(c.slot, game.monsters[0], (p) => hit(p.target, p.unit)); shoot(game.slots[1], game.monsters[0], (p) => hit(p.target, p.unit)); } });
+
+// 번개: 투사체 없이 바로 연쇄 (game.js castChainLightning과 같은 효과 선)
+function chain(c, count) {
+  const unit = c.unit;
+  const o = unitPos(c.slot);
+  const targets = alive().slice(0, count);
+  if (!targets.length) return;
+  handleVfx("attack", { unit, x: o.x, y: o.y, target: targets[0] });
+  addEffect({ type: "lightning", points: [o, ...targets.map((m) => ({ x: m.x, y: m.y }))], time: BALANCE.effects.lightning });
+  const a = getAbility(unit);
+  for (const m of targets) {
+    hit(m, unit);
+    if (a.shock) m.shockTime = Math.max(m.shockTime, a.shock);
+  }
+}
+addCell("번개술사 - 번개 연쇄", "연쇄 " + BALANCE.units.lightning.ability.normal.chain + "마리", { units: [["lightning", "common", 0, 1]], monsters: D3, every: 1, act: (c) => chain(c, getAbility(c.unit).chain) });
+
+addCell("저격수 - 저격", BALANCE.units.sniper.name, { units: [["sniper", "common", 0, 1]], monsters: [["normal", 3.3, 1.5]], every: 1.6,
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => hit(p.target, p.unit)) });
+
+// 폭탄: 폭발 원 + 범위 피해 (+ 전설은 불길)
+function bomb(c) {
+  const t = game.monsters[0];
+  shoot(c.slot, t, (p) => {
+    const a = getAbility(p.unit);
+    addEffect({ type: "explosion", x: t.x, y: t.y, radius: a.splash, time: BALANCE.effects.explosion });
+    for (const m of alive()) if (Math.hypot(m.x - t.x, m.y - t.y) <= a.splash) hit(m, p.unit);
+    if (a.fireDuration) game.fires.push({ x: t.x, y: t.y, radius: a.splash, dps: unitStats(p.unit).damage * a.fireDpsRatio, time: a.fireDuration, maxTime: a.fireDuration });
+  });
+}
+const DBOMB = [["normal", 2.9, 1.4], ["normal", 3.4, 1.9], ["normal", 2.6, 2.0]];
+addCell("폭탄병 - 폭발", "폭발 범위 " + BALANCE.units.bomber.ability.normal.splash + "칸", { units: [["bomber", "common", 0, 1]], monsters: DBOMB, every: 1.5, act: bomb });
+
+// 얼음: 둔화 (+ 전설은 얼림)
+function iceShot(c) {
+  shoot(c.slot, game.monsters[0], (p) => {
+    const a = getAbility(p.unit);
+    hit(p.target, p.unit);
+    p.target.slows = [{ amount: a.slow, time: a.slowDuration }];
+    if (a.freezeChance && c.count % 2 === 0) {
+      p.target.freezeTime = a.freezeDuration;
+    }
+  });
+}
+addCell("얼음술사 - 얼음, 둔화", "맞으면 파랗게 (둔화)", { units: [["ice", "common", 0, 1]], monsters: D1, every: 1, act: iceShot });
+
+// ----- 영웅 / 전설 -----
+function multiShot(c) {
+  const n = getAbility(c.unit).shots;
+  alive().slice(0, n).forEach((m) => shoot(c.slot, m, (p) => hit(p.target, p.unit)));
+}
+addCell("영웅 궁수 - 화살 " + BALANCE.units.archer.ability.epic.shots + "발", "화살마다 다른 몬스터", { units: [["archer", "epic", 0, 1]], monsters: D3, every: 0.8, act: multiShot });
+addCell(BALANCE.units.archer.legendaryName + " - 화살 " + BALANCE.units.archer.ability.legendary.shots + "발", "전설: 금색 화살", { units: [["archer", "legendary", 0, 1]], monsters: D3, every: 0.6, act: multiShot });
+
+addCell(BALANCE.units.knight.legendaryName + " - 범위 기절", "사거리 안 몬스터 전부 기절", { units: [["knight", "legendary", 1, 1]], monsters: [["normal", 2.6, 1.3], ["normal", 2.4, 2.1], ["normal", 1.0, 2.2]], every: 1.6,
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => {
+    const a = getAbility(p.unit);
+    for (const m of alive()) if (Math.hypot(m.x - p.originX, m.y - p.originY) <= p.range) { hit(m, p.unit); m.stunTime = a.stun * 2; }
+  }) });
+
+addCell(BALANCE.units.buffer.legendaryName + " - 큰 버프", "버프 +" + pct(BALANCE.units.buffer.ability.legendary.buffBonus), { units: [["buffer", "legendary", 0, 1], ["knight", "epic", 1, 0.6], ["archer", "rare", 1, 1.4]], monsters: D1, every: 1,
+  setup: (c) => { c.game.slots[1].units[0].buff = c.game.slots[2].units[0].buff = getAbility(c.unit).buffBonus; },
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => hit(p.target, p.unit)) });
+
+addCell(BALANCE.units.lightning.legendaryName + " - 연쇄 + 감전", "감전: 노랗게 깜빡이며 멈춤", { units: [["lightning", "legendary", 0, 1]], monsters: [["normal", 2.0, 0.8], ["normal", 2.7, 1.3], ["normal", 3.4, 0.9], ["normal", 3.3, 1.9], ["normal", 2.4, 2.0]], every: 1.1,
+  act: (c) => chain(c, getAbility(c.unit).chain) });
+
+addCell(BALANCE.units.sniper.legendaryName + " - 치명타", "치명타 " + pct(BALANCE.units.sniper.ability.legendary.critChance) + " (" + BALANCE.units.sniper.ability.legendary.critMul + "배)", { units: [["sniper", "legendary", 0, 1]], monsters: [["normal", 3.3, 1.5]], every: 1.2,
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => hit(p.target, p.unit, { crit: c.count % 2 === 0 })) });
+
+addCell(BALANCE.units.bomber.legendaryName + " - 폭발 + 불길", "불길 " + BALANCE.units.bomber.ability.legendary.fireDuration + "초 (주황 숫자 = 불길 피해)", { units: [["bomber", "legendary", 0, 1]], monsters: DBOMB, every: 2.4, act: bomb });
+
+addCell(BALANCE.units.ice.legendaryName + " - 얼림", "얼음 덩어리 = 얼림", { units: [["ice", "legendary", 0, 1]], monsters: D1, every: 1, act: iceShot });
+
+// ----- 신화 5종 -----
+const mythic = (type) => BALANCE.mythicUnits[type];
+
+addCell(mythic("askal").name + " - 브레스, 화상", getAbilityText(makeUnit("askal", "mythic")), { units: [["askal", "mythic", 0, 1]], monsters: [["normal", 2.4, 1.5], ["normal", 3.2, 1.5]], every: 2.2, pathY: 1.5,
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => {
+    const a = getAbility(p.unit);
+    const half = a.breathLength / 2;
+    addEffect({ type: "breath", from: p.target.x - half * 0.6, to: p.target.x + half * 0.9, time: BALANCE.effects.breath });
+    for (const m of alive()) {
+      hit(m, p.unit);
+      m.burnTime = a.burnDuration;
+      m.burnDps = unitStats(p.unit).damage * a.burnDpsRatio;
+    }
+  }) });
+
+addCell(mythic("chronoa").name + " - 시간 정지", getAbilityText(makeUnit("chronoa", "mythic")), { units: [["chronoa", "mythic", 0, 1]], monsters: [["normal", 2.6, 1.2], ["fast", 3.3, 1.9]], every: 1,
+  act: (c) => {
+    shoot(c.slot, game.monsters[0], (p) => hit(p.target, p.unit));
+    if (c.count % 4 === 0) {
+      const a = getAbility(c.unit);
+      addEffect({ type: "timeStop", time: a.stopDuration });
+      handleVfx("timeStop", { unit: c.unit });
+      for (const m of alive()) m.timeStopTime = a.stopDuration;
+    }
+  } });
+
+addCell(mythic("leonhart").name + " - 검기", getAbilityText(makeUnit("leonhart", "mythic")), { units: [["leonhart", "mythic", 1, 1]], monsters: [["normal", 2.6, 1.5]], every: 1 / mythic("leonhart").attackSpeed,
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => hit(p.target, p.unit)) });
+
+addCell(mythic("seraphina").name + " - 빛 기둥", getAbilityText(makeUnit("seraphina", "mythic")), { units: [["seraphina", "mythic", 0, 1], ["archer", "rare", 1, 0.5]], monsters: D1, every: 1.1,
+  setup: (c) => (c.game.slots[1].units[0].buff = 0.3),
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => hit(p.target, p.unit)) });
+
+addCell(mythic("nox").name + " - 즉사", getAbilityText(makeUnit("nox", "mythic")), { units: [["nox", "mythic", 0, 1]], monsters: [["tank", 3.0, 1.5]], every: 1,
+  act: (c) => {
+    const m = alive()[0];
+    if (!m) return;
+    shoot(c.slot, m, (p) => {
+      if (c.count % 3 === 0) {
+        addEffect({ type: "execute", x: m.x, y: m.y, time: BALANCE.effects.execute });
+        addEffect({ type: "text", text: "즉사!", x: m.x, y: m.y - 0.5, color: "#c070ff", time: BALANCE.effects.text });
+        hit(m, p.unit, { kill: true });
+      } else hit(m, p.unit);
+    });
+  } });
+
+// ----- 보스 스킬 -----
+const BOSS_POS = [2.9, 1.2];
+
+addCell(BALANCE.bosses.goblinChief.name + " - 졸개 소환", "", { monsters: [["goblinChief", ...BOSS_POS]], every: 3,
+  act: (c) => {
+    const boss = game.monsters[0];
+    handleVfx("bossSummon", { m: boss });
+    addEffect({ type: "text", text: "졸개 소환!", x: boss.x, y: boss.y - 0.7, color: "#9be36a", time: BALANCE.effects.text });
+    game.monsters = game.monsters.filter((m) => m === boss);
+    for (let i = 0; i < 3; i++) game.monsters.push(makeMonster(BALANCE.bosses.goblinChief.ability.summonType, 0.6 + i * 0.6, 1.6 + (i % 2) * 0.4));
+  } });
+
+// 보스가 유닛 하나를 공격 불가로 만듦 (얼림 / 저주)
+function bossDisable(kind, vfx, text, color, duration) {
+  return (c) => {
+    const boss = game.monsters[0];
+    const u = c.unit;
+    const o = unitPos(c.slot);
+    handleVfx(vfx, { boss, x: o.x, y: o.y });
+    addEffect({ type: "text", text, x: o.x, y: o.y - 0.5, color, time: BALANCE.effects.text });
+    u.disabledTime = duration;
+    u.disabledKind = kind;
+  };
+}
+addCell(BALANCE.bosses.iceGiant.name + " - 유닛 얼림", "", { units: [["archer", "rare", 0, 1]], monsters: [["iceGiant", ...BOSS_POS]], every: 3.5,
+  act: bossDisable("freeze", "bossFreeze", "얼림!", "#8fd8ff", 2.5) });
+
+addCell(BALANCE.bosses.lich.name + " - 저주", "", { units: [["knight", "rare", 0, 1]], monsters: [["lich", ...BOSS_POS]], every: 3.5,
+  act: bossDisable("curse", "bossCurse", "저주!", "#c89bff", 2.5) });
+
+addCell(BALANCE.bosses.lich.name + " - 영혼 흡수", "옆에서 몬스터가 죽으면 영혼이 날아감", { monsters: [["lich", ...BOSS_POS], ["normal", 1.0, 1.6]], every: 2.4,
+  act: (c) => {
+    const boss = game.monsters[0];
+    const m = game.monsters[1];
+    if (m.gone) return;
+    hit(m, null, { amount: 50, kill: true });
+    handleVfx("soul", { x: m.x, y: m.y, boss });
+    addEffect({ type: "text", text: "영혼 흡수", x: boss.x, y: boss.y - 0.7, color: "#c89bff", time: BALANCE.effects.text });
+  } });
+
+addCell(BALANCE.bosses.dragon.name + " - 화염 숨결", "가로 한 줄 유닛 공격 불가", { units: [["archer", "rare", 0, 1.3], ["bomber", "epic", 1, 1.3]], monsters: [["dragon", 3.0, 1.0]], every: 3.5,
+  act: (c) => {
+    const boss = game.monsters[0];
+    const row = 1.3;
+    addEffect({ type: "rowFire", row, time: BALANCE.effects.rowFire });
+    handleVfx("dragonBreath", { boss, row });
+    for (const s of game.slots) for (const u of s.units) { u.disabledTime = 2.5; u.disabledKind = "burn"; }
+  } });
+
+// ----- 소환 / 합성 / 강화 / 증강 -----
+function summonCell(grade, type) {
+  addCell("소환 반짝임 (" + BALANCE.grades[grade].name + ")", "", { every: 2,
+    setup: (c) => c.game.slots.push((c.slot = { col: 1.5, row: 1, units: [] })),
+    act: (c) => {
+      c.slot.units = [makeUnit(type, grade)];
+      fxSummon(c.slot, grade);
+      c.clearAt = c.t + 1.5;
+    } });
+}
+summonCell("common", "archer");
+summonCell("legendary", "sniper");
+summonCell("mythic", "seraphina");
+
+addCell("합성 (일반 3명 → 희귀)", "", { every: 2.4,
+  setup: (c) => c.game.slots.push((c.slot = { col: 1.5, row: 1, units: [] })),
+  act: (c) => {
+    c.slot.units = [makeUnit("knight", "common"), makeUnit("knight", "common")];
+    c.later = { at: c.t + 1, run: () => { c.slot.units = [makeUnit("knight", "rare")]; fxMerge(c.slot, "rare"); } };
+  } });
+
+addCell("등급 강화", "그 등급 유닛 전부 반짝임", { units: [["archer", "epic", 0.3, 1], ["ice", "epic", 1.5, 0.7], ["bomber", "epic", 2.6, 1.2]], every: 1.6,
+  act: () => fxUpgrade("epic") });
+
+addCell("증강 선택", "카드를 고르면 색종이", { every: 2.2, act: () => fxAugment() });
+
+// ----- 피해 숫자 / 처치 -----
+addCell("피해 숫자", "흰색 보통, 주황 큰 숫자 치명타, 작은 주황 화상", { units: [["sniper", "legendary", 0, 1]], monsters: [["normal", 3.0, 1.5]], every: 0.9,
+  setup: (c) => { c.game.monsters[0].burnTime = 1e9; c.game.monsters[0].burnDps = 120; },
+  act: (c) => shoot(c.slot, game.monsters[0], (p) => hit(p.target, p.unit, { crit: c.count % 3 === 2 })) });
+
+addCell("처치 (몬스터 / 보스)", "", { units: [["archer", "legendary", 0, 1]], monsters: [["fast", 1.9, 1.7], ["goblinChief", 3.0, 1.2]], every: 1.4,
+  act: (c) => {
+    const target = game.monsters.find((m) => !m.gone);
+    if (!target) return;
+    shoot(c.slot, target, (p) => hit(p.target, p.unit, { kill: true }));
+  } });
+
+// ---------- 칸 하나 움직이기 + 그리기 ----------
+
+let current = null;
+
+function updateCell(c, dt) {
+  c.t += dt;
+  // 반복 동작
+  if (c.t >= c.next) {
+    c.next += c.every;
+    c.count++;
+    c.act(c);
+  }
+  if (c.later && c.t >= c.later.at) { c.later.run(); c.later = null; }
+  if (c.clearAt && c.t >= c.clearAt) { c.slot.units = []; c.clearAt = 0; }
+  for (const r of c.respawn) if (c.t >= r.at) refill(r.m);
+  c.respawn = c.respawn.filter((r) => c.t < r.at);
+
+  // 투사체 날아가기 (게임과 같은 속도)
+  for (const p of game.projectiles) {
+    const dx = p.target.x - p.x, dy = p.target.y - p.y;
+    const d = Math.hypot(dx, dy);
+    const step = BALANCE.projectile.speed * dt;
+    p.angle = Math.atan2(dy, dx);
+    if (d <= step) {
+      p.done = true;
+      handleVfx("impact", { p });
+      p.onHit(p);
+    } else {
+      p.x += (dx / d) * step;
+      p.y += (dy / d) * step;
+    }
+  }
+  game.projectiles = game.projectiles.filter((p) => !p.done);
+
+  // 효과 시간
+  for (const e of game.effects) e.time -= dt;
+  game.effects = game.effects.filter((e) => e.time > 0);
+
+  // 불길: 안에 있는 몬스터에게 작은 피해 숫자
+  for (const f of game.fires) {
+    f.time -= dt;
+    for (const m of alive()) if (Math.hypot(m.x - f.x, m.y - f.y) <= f.radius) handleVfx("hit", { m, amount: f.dps * dt, tick: true });
+  }
+  game.fires = game.fires.filter((f) => f.time > 0);
+
+  // 몬스터 상태 시간
+  for (const m of game.monsters) {
+    for (const k of ["stunTime", "shockTime", "freezeTime", "timeStopTime"]) m[k] = Math.max(0, m[k] - dt);
+    for (const s of m.slows) s.time -= dt;
+    m.slows = m.slows.filter((s) => s.time > 0);
+    if (m.burnTime > 0) {
+      m.burnTime -= dt;
+      if (!m.gone) handleVfx("hit", { m, amount: m.burnDps * dt, tick: true });
+    }
+    if (m.hp < m.maxHp * 0.3 && !m.gone) m.hp = m.maxHp; // 허수아비 체력 다시 채움
+  }
+  for (const s of game.slots) for (const u of s.units) if (u.disabledTime > 0) u.disabledTime = Math.max(0, u.disabledTime - dt);
+}
+
+// 그리는 순서는 게임 ui.js의 render()와 같다
+function drawCell(c, dt) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#8fd866";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawBufferPulses();
+  for (const slot of game.slots) {
+    const scale = slot.units.length === 2 ? 0.58 : 1;
+    slot.units.forEach((u, i) => {
+      const pos = getUnitPos(slot, i);
+      drawUnitIcon(u, pos.x * TILE, pos.y * TILE, scale);
+    });
+  }
+  drawFires();
+  drawMonsters();
+  drawProjectiles();
+  drawEffects();
+  drawFx(dt);
+  drawTimeStopTint();
+}
+
+// ---------- 반복 ----------
+
+let lastTime = 0;
+function frame(now) {
+  const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0;
+  lastTime = now;
+
+  for (const draw of portraits) draw(now);
+
+  fx.clock += dt;
+  for (const c of cells) {
+    // 이 칸의 상태로 바꿔 끼움
+    current = c;
+    canvas = c.canvas;
+    ctx = c.ctx;
+    game = c.game;
+    fx.particles = c.fx.particles;
+    fx.numbers = c.fx.numbers;
+    fx.shapes = c.fx.shapes;
+
+    updateCell(c, dt);
+    drawCell(c, dt);
+
+    // drawFx가 목록을 새로 만들기 때문에 다시 저장
+    c.fx.particles = fx.particles;
+    c.fx.numbers = fx.numbers;
+    c.fx.shapes = fx.shapes;
+    c.game = game;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

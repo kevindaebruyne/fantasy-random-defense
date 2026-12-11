@@ -287,13 +287,15 @@ tower-defense/
 ├── assets/
 │   └── fonts/      갈무리11 픽셀 폰트 (Galmuri11.woff2) + 라이선스 (OFL.txt)
 ├── docs/
-│   └── style-reference.html  그림체 참고 파일 (게임에서는 불러오지 않음)
+│   ├── style-reference.html  그림체 참고 파일 (게임에서는 불러오지 않음)
+│   └── gallery.html  도감: 모든 그림·증강 카드·이펙트 모아 보기 (게임에서는 불러오지 않음)
 ├── js/
 │   ├── balance.js  모든 숫자와 데이터 (유닛, 몬스터, 보스, 증강, 확률)
 │   ├── game.js     게임 로직 (웨이브, 이동, 공격, 소환, 합성)
 │   ├── sprites.js  픽셀 그림 (배경, 유닛, 몬스터, 보스, 증강 문양)
 │   ├── sound.js    효과음 (Web Audio API로 코드에서 생성)
-│   ├── ui.js       버튼, 정보 표시, 증강 선택 화면, 공격 이펙트
+│   ├── draw.js     유닛·몬스터·이펙트 그리기 함수 (ui.js와 도감이 같이 씀)
+│   ├── ui.js       버튼, 정보 표시, 증강 선택 화면, 마우스 조작
 │   └── main.js     게임 시작과 반복 실행(게임 루프)
 └── tools/
     └── simulate.js 밸런스 자동 시뮬레이션 (node로 실행)

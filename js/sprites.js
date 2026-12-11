@@ -90,12 +90,12 @@ const Sprites = (() => {
   // ---------- assets 폴더의 PNG (있으면 코드 그림 대신 사용) ----------
 
   const images = {};
-  function loadImages(keys) {
+  function loadImages(keys, base) {
     for (const key of keys) {
       const img = new Image();
       img.onload = () => (images[key] = img);
       img.onerror = () => {}; // 파일이 없으면 코드 그림을 쓴다
-      img.src = "assets/" + key + ".png";
+      img.src = base + key + ".png";
     }
   }
 
@@ -655,9 +655,10 @@ const Sprites = (() => {
   }
 
   // 그림 미리 만들기 + PNG 불러오기 (게임 시작 때 한 번)
-  function preload() {
+  // base: assets 폴더 경로 (도감 docs/gallery.html은 "../assets/")
+  function preload(base = "assets/") {
     const keys = [...Object.keys(UNIT_LOOKS), ...Object.keys(MYTHIC_LOOKS), ...Object.keys(MONSTER_LOOKS), ...Object.keys(BOSS_LOOKS)];
-    loadImages(keys);
+    loadImages(keys, base);
     for (const type of Object.keys(UNIT_LOOKS)) for (const grade of ["common", "rare", "epic", "legendary"]) getUnitSprite(type, grade);
     for (const type of Object.keys(MYTHIC_LOOKS)) getUnitSprite(type, "mythic");
     for (const type of [...Object.keys(MONSTER_LOOKS), ...Object.keys(BOSS_LOOKS)]) getMonsterSprite(type, "");
