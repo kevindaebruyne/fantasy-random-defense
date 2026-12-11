@@ -127,9 +127,12 @@ const Sound = (() => {
       tone(1200, 0.4, { type: "square", vol: 0.06 });
       return tone(660, 0.3, { type: "triangle", vol: 0.2, delay: 0.1, slideTo: 990 });
     },
+    // 판매: 동전 "띠링" (높은 음 두 개가 빠르게, 살짝 쇳소리)
     sell: () => {
-      tone(1319, 0.1, { type: "sine", vol: 0.2 });
-      return tone(1760, 0.25, { type: "sine", vol: 0.2, delay: 0.08 });
+      tone(1976, 0.08, { type: "square", vol: 0.06 });
+      tone(1976, 0.08, { type: "sine", vol: 0.18 });
+      tone(2637, 0.3, { type: "square", vol: 0.05, delay: 0.07 });
+      return tone(2637, 0.3, { type: "sine", vol: 0.18, delay: 0.07 });
     },
 
     // 공격 (짧고 작게)
@@ -150,11 +153,16 @@ const Sound = (() => {
     },
     shield: () => arpeggio([988, 1319], 0.06, { type: "sine", vol: 0.15, dur: 0.3 }),
 
-    // 보스 등장: 북소리 + 불길한 화음
-    boss: () => {
-      for (let i = 0; i < 3; i++) noise(0.35, { vol: 0.35, filter: "lowpass", freq: 180, delay: i * 0.28 });
-      [110, 131, 156].forEach((f) => tone(f, 1.4, { type: "sawtooth", vol: 0.07, delay: 0.8, attack: 0.1 }));
-      return 2.2;
+    // 보스 등장 경고: 사이렌 (높낮이가 오르내리는 소리 3번) + 낮은 북소리
+    bossWarning: () => {
+      const cycle = 0.6;
+      for (let i = 0; i < 3; i++) {
+        const t = i * cycle;
+        tone(440, cycle / 2, { type: "sawtooth", vol: 0.1, delay: t, slideTo: 880, attack: 0.03 });
+        tone(880, cycle / 2, { type: "sawtooth", vol: 0.1, delay: t + cycle / 2, slideTo: 440, attack: 0.01 });
+        noise(0.3, { vol: 0.3, filter: "lowpass", freq: 180, delay: t });
+      }
+      return cycle * 3;
     },
     bossDefeat: () => arpeggio([392, 523, 659, 784], 0.1, { type: "triangle", vol: 0.2, dur: 0.4 }),
     timeStop: () => tone(1200, 0.6, { type: "sine", vol: 0.12, slideTo: 300 }),

@@ -239,7 +239,7 @@ function spawnMonster(typeKey, from = null, hpWave = game.wave) {
     burnSource: null,     // 화상을 건 유닛 (처치 기록용)
   };
 
-  if (data.isBoss) setupBoss(m, data);
+  if (data.isBoss) setupBoss(m, data, hpWave);
   game.monsters.push(m);
   return m;
 }
@@ -380,14 +380,16 @@ function monsterEscaped(m) {
 // ---------- 보스 ----------
 
 // 보스 등장 시 준비: 제한 시간, 능력 타이머
-function setupBoss(m, data) {
+// wave: 경고 문구에 쓸 웨이브 번호 (개발자 모드 소환은 원래 보스 웨이브)
+function setupBoss(m, data, wave) {
   const a = data.ability;
   m.summonsDone = 0;                         // 고블린 족장: 이미 소환한 횟수
   m.armor = 0;                               // 리치: 영혼 흡수로 쌓인 피해 감소
   m.skillTimer = a.freezeInterval || a.curseInterval || a.breathInterval || 0; // 주기 능력 타이머
   game.boss = m;
   game.bossTimer = BALANCE.boss.timeLimit;
-  pushSfx("boss");
+  pushSfx("bossWarning");
+  emitVfx("bossWarning", { wave, name: data.name });
   pushEvent("보스 등장: " + data.name + "!", data.color, BALANCE.messages.boss);
 }
 
@@ -1137,6 +1139,7 @@ function sellUnit(unit) {
   removeFromSlot(slot, unit);
   const price = getSellPrice(unit);
   game.gold += price;
+  pushSfx("sell"); // 판매는 모두 이 함수를 거치므로 동전 소리도 여기서
 
   // 연금술사: 확률로 같은 등급 랜덤 유닛 1명 (칸이 없으면 판매 가격만큼 골드)
   const copyChance = sumAug("sellCopyChance");

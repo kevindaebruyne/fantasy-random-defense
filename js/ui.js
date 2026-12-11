@@ -417,6 +417,9 @@ vfxHandler = function (type, d) {
     case "impact":
       onImpactFx(d.p);
       break;
+    case "bossWarning":
+      showBossWarning(d.wave, d.name);
+      break;
     case "bossSummon": {
       // 고블린 족장 졸개 소환: 연기 뭉게뭉게
       const x = d.m.x * TILE, y = d.m.y * TILE;
@@ -1207,6 +1210,76 @@ function drawMythicBanner() {
   ctx.globalAlpha = 1;
 }
 
+// 보스 등장 경고: 가운데 WARNING 띠 + 화면 테두리 빨간 깜빡임 (보기만 하는 연출)
+let bossWarning = null; // { sub, start }
+function showBossWarning(wave, name) {
+  bossWarning = { sub: "웨이브 " + wave + " · " + name + " 등장!", start: performance.now() };
+}
+
+// 노랑/검정 빗금 경고선 (y부터 높이 h)
+function drawHazardStripe(y, h) {
+  ctx.fillStyle = "#1a1418";
+  ctx.fillRect(0, y, canvas.width, h);
+  ctx.fillStyle = "#ffd23f";
+  const w = 12; // 빗금 한 칸 너비 (픽셀 느낌으로 2px 계단)
+  for (let row = 0; row < h; row += 2) {
+    for (let x = -w * 2 - row; x < canvas.width; x += w * 2) {
+      ctx.fillRect(x, y + row, w, Math.min(2, h - row));
+    }
+  }
+}
+
+function drawBossWarning() {
+  if (!bossWarning) return;
+  const cfg = BALANCE.effects.bossWarning;
+  const elapsed = (performance.now() - bossWarning.start) / 1000;
+  if (elapsed > cfg.duration) {
+    bossWarning = null;
+    return;
+  }
+
+  // 화면 테두리 빨간 깜빡임
+  if (Math.floor(elapsed / cfg.borderBlink) % 2 === 0) {
+    ctx.fillStyle = "#ff4d4d";
+    const b = 6;
+    ctx.fillRect(0, 0, canvas.width, b);
+    ctx.fillRect(0, canvas.height - b, canvas.width, b);
+    ctx.fillRect(0, 0, b, canvas.height);
+    ctx.fillRect(canvas.width - b, 0, b, canvas.height);
+  }
+
+  // 펼치기/접기: 몇 단계로 끊어서 (0 → 1)
+  const open = Math.min(elapsed, cfg.duration - elapsed) / cfg.foldTime;
+  const step = Math.min(cfg.foldSteps, Math.floor(open * cfg.foldSteps) + 1);
+  const ratio = step / cfg.foldSteps;
+
+  const fullH = 116;
+  const h = Math.max(4, Math.round(fullH * ratio / 2) * 2);
+  const cy = Math.round(canvas.height / 2);
+  const top = cy - h / 2;
+  ctx.fillStyle = "#2a1d2e";
+  ctx.fillRect(0, top, canvas.width, h);
+
+  // 위아래: 빨간 테두리 + 노랑/검정 줄무늬
+  const border = 4, stripe = 10;
+  ctx.fillStyle = "#ff4d4d";
+  ctx.fillRect(0, top - border, canvas.width, border);
+  ctx.fillRect(0, top + h, canvas.width, border);
+  drawHazardStripe(top - border - stripe, stripe);
+  drawHazardStripe(top + h + border, stripe);
+
+  // 다 펼쳐졌을 때만 글자
+  if (ratio < 1) return;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "44px " + PX_FONT;
+  ctx.fillStyle = Math.floor(elapsed / cfg.textBlink) % 2 ? "#ffffff" : "#ff4d4d";
+  ctx.fillText("WARNING", canvas.width / 2, cy - 14);
+  ctx.font = "16px " + PX_FONT;
+  ctx.fillStyle = "#ffd98a";
+  ctx.fillText(bossWarning.sub, canvas.width / 2, cy + 30);
+}
+
 // 화면 위 보스 체력바 (크게) + 남은 시간
 function drawBossBar() {
   const boss = game.boss;
@@ -1296,6 +1369,7 @@ function render() {
   drawTimeStopTint();
   drawBossBar();
   drawMythicBanner();
+  drawBossWarning();
   drawDraggedUnit();
   flushTooltip();
   updateHud();
@@ -1367,13 +1441,25 @@ window.addEventListener("mouseup", () => {
   }
 });
 
-// Esc: 드래그 취소 + 선택 해제 / P: 일시정지
+// 글자 입력칸에 입력 중인지 (개발자 패널 등)
+function isTyping(e) {
+  const t = e.target;
+  return !!t && (t.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName));
+}
+
+// Esc: 드래그 취소 + 선택 해제 / P: 일시정지 / S: 선택한 유닛 판매
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     drag = null;
     selectUnit(null);
   } else if (e.key === "p" || e.key === "P") {
     togglePause();
+  } else if (e.code === "KeyS") {
+    // 한글 입력 상태에서도 되도록 key 대신 code로 확인
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || isTyping(e)) return;
+    if (!selectedUnit || !elAugmentOverlay.hidden) return;
+    e.preventDefault();
+    sellSelectedUnit();
   }
 });
 
@@ -1455,7 +1541,7 @@ let shownInfoKey = "";
 function renderInfoPanel() {
   shownInfoKey = getInfoKey(selectedUnit);
   if (!selectedUnit) {
-    elInfoContent.innerHTML = '<span class="muted">유닛 클릭: 정보 보기 · 드래그: 다른 칸으로 이동 (같은 캐릭터 2명 칸에 놓으면 합성)</span>';
+    elInfoContent.innerHTML = '<span class="muted">유닛 클릭: 정보 보기 · 드래그: 다른 칸으로 이동 (같은 캐릭터 2명 칸에 놓으면 합성) · S: 판매</span>';
     btnSell.hidden = true;
     btnCloseInfo.hidden = true;
     return;
@@ -1482,7 +1568,7 @@ function renderInfoPanel() {
     "<span>판매 가격 <b>" + price + "골드</b></span>" +
     "</div>" +
     '<div class="ability">능력: ' + getAbilityText(selectedUnit) + "</div>";
-  btnSell.textContent = "판매 (+" + price + "골드)";
+  btnSell.innerHTML = "판매 (+" + price + '골드) <span class="key-hint">S</span>';
   btnSell.hidden = false;
   btnCloseInfo.hidden = false;
 }
@@ -1603,13 +1689,13 @@ btnSummon.addEventListener("click", () => {
   }
 });
 
-btnSell.addEventListener("click", () => {
+// 선택한 유닛 판매 (판매 버튼, S 키 공통). 소리는 game.js sellUnit이 낸다
+function sellSelectedUnit() {
   if (!selectedUnit || !isGameRunning()) return;
   const grade = BALANCE.grades[selectedUnit.grade];
   const name = grade.name + " " + getUnitDisplayName(selectedUnit);
   const price = sellUnit(selectedUnit);
   if (price > 0) {
-    Sound.play("sell");
     if (game.lastSellCopy) {
       showMessage(name + " 판매 +" + price + "골드 · 연금술사: " + describeGrant(game.lastSellCopy), "#e070ff", BALANCE.messages.boss);
     } else {
@@ -1617,7 +1703,8 @@ btnSell.addEventListener("click", () => {
     }
     selectUnit(null);
   }
-});
+}
+btnSell.addEventListener("click", sellSelectedUnit);
 
 btnCloseInfo.addEventListener("click", () => selectUnit(null));
 
