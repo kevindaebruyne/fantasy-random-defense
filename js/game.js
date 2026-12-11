@@ -131,9 +131,11 @@ function getWaveHp(wave) {
 }
 
 // 웨이브 시작 시 받는 고정 골드: (구간 골드 + 증강 추가) × 증강 배율, 최소 0
+// 구간 골드가 0인 웨이브(1웨이브)는 증강과 관계없이 0
 function getWaveGold(wave) {
   const entry = BALANCE.gold.waveGold.find((g) => wave >= g.from && wave <= g.to);
   const base = entry ? entry.gold : 0;
+  if (base <= 0) return 0;
   return Math.max(0, Math.round((base + sumAug("waveGold")) * mulAug("waveGoldMul")));
 }
 

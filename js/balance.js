@@ -58,13 +58,15 @@ const BALANCE = {
 
   // ---------- 골드 ----------
   gold: {
-    startGold: 60,        // 웨이브 1 시작 전 골드
+    startGold: 100,       // 웨이브 1 시작 전 골드 (1웨이브는 웨이브 골드가 없어서 이것만으로 치름)
     summonCost: 20,       // 소환 비용
     // 웨이브 시작 시 받는 고정 골드 (from ~ to 웨이브)
+    // 조정: 직접 플레이 시 쉬워서 절반으로 (60/100/120 → 30/50/60), 1웨이브는 0
     waveGold: [
-      { from: 1,  to: 10, gold: 60 },
-      { from: 11, to: 25, gold: 100 },
-      { from: 26, to: 40, gold: 120 },
+      { from: 1,  to: 1,  gold: 0 },
+      { from: 2,  to: 10, gold: 30 },
+      { from: 11, to: 25, gold: 50 },
+      { from: 26, to: 40, gold: 60 },
     ],
   },
 
