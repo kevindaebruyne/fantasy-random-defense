@@ -296,13 +296,20 @@ HTML, CSS, JS 파일로 라이브러리 없이 만든다. 게임 화면은 Canva
 
 ```
 tower-defense/
-├── index.html      화면 뼈대 (Canvas, 버튼, 골드/생명력 표시)
-├── style.css       화면 디자인 (밝은 픽셀 스타일)
+├── index.html      게임 페이지 (첫 화면): Canvas, 버튼, 골드/생명력 표시
+├── gallery.html    도감 페이지: 모든 그림·증강 카드·이펙트 모아 보기 (게임 파일을 같이 불러옴)
+├── about.html      소개 페이지: 게임 소개, 조작법, 만든 사람, 사용 기술
+├── style.css       화면 디자인 (밝은 픽셀 스타일, 세 페이지 공통 머리말/메뉴/꼬리말 포함)
+├── README.md       저장소 첫 화면 설명 (페이지, 기능, 화면, 배운 것)
+├── .nojekyll       GitHub Pages가 파일을 그대로 쓰게 하는 빈 파일
 ├── assets/
 │   └── fonts/      갈무리11 픽셀 폰트 (Galmuri11.woff2) + 라이선스 (OFL.txt)
+├── images/
+│   ├── site-map.svg  사이트맵 (세 페이지가 nav로 이어진 구조)
+│   └── profile.svg   소개 페이지의 프로필 캐릭터 그림
+├── screenshots/    실제 동작 화면 캡처 (README에 붙임)
 ├── docs/
-│   ├── style-reference.html  그림체 참고 파일 (게임에서는 불러오지 않음)
-│   └── gallery.html  도감: 모든 그림·증강 카드·이펙트 모아 보기 (게임에서는 불러오지 않음)
+│   └── style-reference.html  그림체 참고 파일 (게임에서는 불러오지 않음, 메뉴에 없음)
 ├── js/
 │   ├── balance.js  모든 숫자와 데이터 (유닛, 몬스터, 보스, 증강, 확률)
 │   ├── game.js     게임 로직 (웨이브, 이동, 공격, 소환, 합성)
@@ -319,7 +326,7 @@ tower-defense/
 
 - 모든 숫자(확률, 능력치, 골드, 체력 등)는 `balance.js` 한 파일에 모아 둔다. 밸런스 조정은 이 파일만 수정한다.
 - 유닛, 몬스터, 증강은 데이터(목록) 형태로 정의하고, 코드는 그 데이터를 읽어 동작하게 한다.
-- JS 파일은 `<script>` 태그로 순서대로 불러온다 (balance → game → sprites → sound → ui → main). `import/export`(모듈)는 쓰지 않아서 `index.html`을 더블클릭만 해도 실행되게 한다.
+- JS 파일은 `<script>` 태그로 순서대로 불러온다 (balance → game → sprites → sound → draw → ui → main, `index.html` 아래쪽 순서와 같음. 도감 `gallery.html`은 balance → sprites → sound → draw만 불러옴). `import/export`(모듈)는 쓰지 않아서 `index.html`을 더블클릭만 해도 실행되게 한다.
 - 그래픽은 **픽셀아트**다. `docs/style-reference.html`의 그림체(밝은 풀밭, 진한 갈색 두꺼운 테두리, 계단 모서리)를 따른다.
   - 유닛, 몬스터, 보스, 증강 문양 30종은 `sprites.js`에 문자열 격자(글자 하나 = 픽셀 하나)로 적고, 처음 한 번 작은 Canvas에 그려 둔 뒤 매 프레임 확대 복사만 한다 (`imageSmoothingEnabled = false`).
   - `assets/유닛이름.png` (예: `assets/archer.png`, `assets/dragon.png`)가 있으면 코드 그림 대신 그 이미지를 쓴다.
