@@ -218,6 +218,7 @@ const Sound = (() => {
       return 2;
     },
     click: () => tone(660, 0.05, { type: "triangle", vol: 0.08 }),
+    swap: () => noise(0.12, { vol: 0.1, filter: "bandpass", freq: 600, slideTo: 1800, q: 1.5 }), // 두 칸 맞바꾸기 "슉"
     error: () => tone(180, 0.15, { type: "square", vol: 0.08 }),
   };
 

@@ -1187,11 +1187,12 @@ function removeFromSlot(slot, unit) {
 }
 
 // 유닛을 다른 칸에 놓으면 어떻게 되는지 미리 판정
-// action: "none" (제자리) | "move" (이동) | "merge" (합성) | "invalid" (불가, reason에 이유)
+// action: "none" (제자리) | "move" (이동) | "merge" (합성) | "swap" (다른 캐릭터 칸과 맞바꿈) | "invalid" (불가, reason에 이유)
 function getDropResult(fromSlot, unit, toSlot) {
   if (isGameEnded()) return { action: "invalid", reason: "게임이 끝났습니다" };
   if (game.augmentChoice) return { action: "invalid", reason: "증강을 먼저 선택하세요" };
   if (fromSlot === toSlot) return { action: "none" };
+  if (toSlot.units.length > 0 && !isSameCharacter(toSlot.units[0], unit)) return { action: "swap" };
   return getSlotFit(toSlot, unit);
 }
 
@@ -1207,6 +1208,11 @@ function moveUnit(fromSlot, unit, toSlot) {
   } else if (result.action === "merge") {
     removeFromSlot(fromSlot, unit);
     Object.assign(result, mergeIntoSlot(toSlot, unit));
+  } else if (result.action === "swap") {
+    // 두 칸의 유닛 1~2명을 통째로 맞바꿈 (위치·사거리·버프는 매 프레임 칸 기준으로 다시 계산됨)
+    const temp = fromSlot.units;
+    fromSlot.units = toSlot.units;
+    toSlot.units = temp;
   }
   return result;
 }

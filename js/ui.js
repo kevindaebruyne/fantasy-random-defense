@@ -123,8 +123,35 @@ function drawMap() {
   Sprites.drawMapAnim(ctx, TILE, BALANCE.map.cols, performance.now());
 }
 
-// 드래그 결과별 칸 테두리 색: 이동 초록, 합성 노랑, 불가 빨강
-const DROP_COLORS = { move: "#5cd65c", merge: "#ffd23f", invalid: "#ff4d4d" };
+// 드래그 결과별 칸 테두리 색: 이동 초록, 합성 노랑, 맞바꾸기 하늘색, 불가 빨강
+const DROP_COLORS = { move: "#5cd65c", merge: "#ffd23f", swap: "#6fc3ff", invalid: "#ff4d4d" };
+
+// 맞바꾸기 연출: { start, from: Map(유닛 → 원래 자리 좌표) } (보이기만 함, 실제 위치는 이미 바뀜)
+let swapAnim = null;
+
+// 두 칸 유닛들의 지금 자리를 기억해 둔다 (맞바꾸기 직전에 부름)
+function rememberSwapFrom(slotA, slotB) {
+  const from = new Map();
+  for (const slot of [slotA, slotB]) {
+    slot.units.forEach((unit, index) => from.set(unit, getUnitPos(slot, index)));
+  }
+  return from;
+}
+
+// 유닛을 그릴 위치: 맞바꾸기 연출 중이면 원래 자리에서 새 자리로 미끄러짐
+function getUnitDrawPos(slot, unit, index) {
+  const pos = getUnitPos(slot, index);
+  if (!swapAnim) return pos;
+  const t = (performance.now() - swapAnim.start) / 1000 / BALANCE.placement.swapSlideTime;
+  if (t >= 1) {
+    swapAnim = null;
+    return pos;
+  }
+  const from = swapAnim.from.get(unit);
+  if (!from) return pos;
+  const e = 1 - (1 - t) * (1 - t); // 끝에서 부드럽게 멈춤
+  return { x: from.x + (pos.x - from.x) * e, y: from.y + (pos.y - from.y) * e };
+}
 
 // 배치 칸 받침은 배경에 있음. 드래그 중이면 놓을 칸을 결과 색으로, 마우스를 올린 칸은 흰색으로
 function drawSlots() {
@@ -173,7 +200,7 @@ function drawUnits() {
   for (const slot of game.slots) {
     const scale = slot.units.length === 2 ? 0.58 : 1;
     slot.units.forEach((unit, index) => {
-      const pos = getUnitPos(slot, index);
+      const pos = getUnitDrawPos(slot, unit, index);
       const isDragged = drag && drag.active && drag.unit === unit;
       ctx.globalAlpha = isDragged ? 0.3 : 1;
       drawUnitIcon(unit, pos.x * TILE, pos.y * TILE, scale);
@@ -535,8 +562,12 @@ window.addEventListener("mouseup", () => {
   const toSlot = getSlotUnderMouse();
   if (!toSlot) return; // 칸이 아닌 곳에 놓으면 취소
 
+  const swapFrom = rememberSwapFrom(d.fromSlot, toSlot);
   const result = moveUnit(d.fromSlot, d.unit, toSlot);
-  if (result.action === "merge") {
+  if (result.action === "swap") {
+    swapAnim = { start: performance.now(), from: swapFrom };
+    Sound.play("swap");
+  } else if (result.action === "merge") {
     fxMerge(findSlotOfUnit(result.newUnit), result.newUnit.grade);
     const grade = BALANCE.grades[result.newUnit.grade];
     let text = (result.doubled ? "이중 합성! " : "합성! ") + grade.name + " " + getUnitDisplayName(result.newUnit);
