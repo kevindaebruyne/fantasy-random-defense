@@ -299,6 +299,8 @@ const BALANCE = {
   messages: {
     normal: 1.5,
     boss: 3,          // 보스 등장/처치/돌진 같은 중요한 알림
+    battleMove: 1.5,  // 전투 중 유닛을 끌려고 할 때 알림 표시 시간 (초)
+    battleMoveText: "전투 중에는 이동할 수 없어요",
   },
 
   // ---------- 투사체 ----------

@@ -410,8 +410,22 @@ function canInteract() {
   return isGameRunning() && canAct();
 }
 
+// 전투 중(웨이브 진행 중, 보스전 포함)인지: 이때는 유닛을 드래그로 옮길 수 없다
+function isInBattle() {
+  return game.waveActive;
+}
+
+// 웨이브가 시작되는 순간 끌고 있던 유닛은 원래 자리로 (moveUnit 전이라 취소만 하면 됨)
+function cancelDragInBattle() {
+  if (drag && drag.active && isInBattle()) {
+    drag = null;
+    showMessage(BALANCE.messages.battleMoveText, undefined, BALANCE.messages.battleMove);
+  }
+}
+
 // 매 프레임 화면 전체를 다시 그린다
 function render() {
+  cancelDragInBattle();
   const fxDt = advanceFxClock();
   drawMap();
   drawSlots();
@@ -462,7 +476,15 @@ window.addEventListener("mousemove", (e) => {
   mouse = getMousePos(e);
   if (drag && !drag.active && mouse) {
     if (Math.hypot(mouse.x - drag.startX, mouse.y - drag.startY) > DRAG_THRESHOLD) {
-      drag.active = true;
+      if (isInBattle()) {
+        // 전투 중: 끌기는 막고, 누른 유닛은 선택만 한다
+        selectUnit(drag.unit);
+        drag = null;
+        showMessage(BALANCE.messages.battleMoveText, undefined, BALANCE.messages.battleMove);
+        Sound.play("error");
+      } else {
+        drag.active = true;
+      }
     }
   }
   canvas.style.cursor = drag && drag.active ? "grabbing" : getUnitUnderMouse() ? "grab" : "default";
