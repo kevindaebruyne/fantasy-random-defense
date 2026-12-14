@@ -662,7 +662,7 @@ function updateHud() {
   elGold.textContent = game.gold;
   elWave.textContent = game.wave;
   elSlotsUsed.textContent = game.slots.length - getEmptySlots().length;
-  elRemaining.textContent = game.monsters.length + game.spawnQueue.length;
+  elRemaining.textContent = getRemainingMonsterCount();
 
   // 세라피나 보호막: 세라피나가 있을 때만 표시
   const hasShield = hasMythic("seraphina");

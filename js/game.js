@@ -37,6 +37,8 @@ const game = {
   effects: [],       // 화면 효과 (번개 선, 폭발 원, 글자)
   spawnQueue: [],    // 아직 나오지 않은 몬스터 종류 목록 (앞에서부터 나옴)
   spawnTimer: 0,     // 다음 몬스터 등장까지 남은 시간
+  minionQueue: [],   // 고블린 족장이 부른, 아직 나오지 않은 졸개 [{ type, from: 보스 }]
+  minionTimer: 0,    // 다음 졸개 등장까지 남은 시간
   boss: null,        // 이번 웨이브 보스 (없으면 null)
   bossTimer: 0,      // 보스 제한 시간 남은 초
   finalBossKilled: false, // 마지막 웨이브 보스를 잡았는지 (클리어 조건)
@@ -69,6 +71,8 @@ function resetGame() {
   game.effects = [];
   game.spawnQueue = [];
   game.spawnTimer = 0;
+  game.minionQueue = [];
+  game.minionTimer = 0;
   game.boss = null;
   game.bossTimer = 0;
   game.finalBossKilled = false;
@@ -128,10 +132,11 @@ function shuffle(list) {
 // ---------- 웨이브 ----------
 
 // 웨이브 번호에 따른 일반 몬스터 체력: 기본 체력 × 성장률^(웨이브 - 1)
-// 초반(earlyHpMultUntil 웨이브까지)은 earlyHpMult를 더 곱한다 (보스 웨이브인 10웨이브는 제외)
+// 초반은 earlyHpMult 구간 배율을 더 곱한다 (보스 웨이브인 10웨이브는 구간에 없음)
 function getWaveHp(wave) {
   const w = BALANCE.wave;
-  const early = wave <= w.earlyHpMultUntil ? w.earlyHpMult : 1;
+  const entry = w.earlyHpMult.find((e) => wave >= e.from && wave <= e.to);
+  const early = entry ? entry.mult : 1;
   return Math.round(w.baseHp * Math.pow(w.hpGrowth, wave - 1) * early);
 }
 
@@ -187,14 +192,21 @@ function startNextWave() {
   game.pendingAugment = false;
   game.spawnQueue = buildSpawnList(game.wave);
   game.spawnTimer = 0; // 첫 몬스터는 바로 등장
+  game.minionQueue = [];
+  game.minionTimer = 0;
   game.boss = null;
   game.shieldsUsed = 0; // 세라피나 보호막은 웨이브마다 다시 채워짐
 }
 
-// 몬스터가 다 나왔고 맵 위에도 없으면 웨이브 종료
+// 남은 몬스터 수: 맵 위 + 아직 안 나온 몬스터 + 아직 안 나온 졸개
+function getRemainingMonsterCount() {
+  return game.monsters.length + game.spawnQueue.length + game.minionQueue.length;
+}
+
+// 몬스터가 다 나왔고(대기 중 졸개 포함) 맵 위에도 없으면 웨이브 종료
 function checkWaveEnd() {
   if (!game.waveActive) return;
-  if (game.spawnQueue.length > 0 || game.monsters.length > 0) return;
+  if (getRemainingMonsterCount() > 0) return;
 
   // waveActive를 먼저 끄므로 한 웨이브에 한 번만 여기까지 온다 (골드 중복 지급 없음)
   game.waveActive = false;
@@ -419,15 +431,28 @@ function setupBoss(m, data, wave) {
 }
 
 // 고블린 족장: 체력이 정해진 비율 아래로 내려갈 때마다 졸개 소환
+// 졸개는 바로 만들지 않고 minionQueue에 넣어 summonInterval초마다 1마리씩 나오게 한다 (updateMinionQueue)
 function checkBossHpTriggers(m) {
   const a = getMonsterData(m).ability;
   if (!a.summonAt) return;
   while (m.summonsDone < a.summonAt.length && m.hp / m.maxHp <= a.summonAt[m.summonsDone]) {
-    for (let i = 0; i < a.summonCount; i++) spawnMonster(a.summonType, m);
+    if (game.minionQueue.length === 0) game.minionTimer = 0; // 대기 중 졸개가 없으면 첫 졸개는 바로
+    for (let i = 0; i < a.summonCount; i++) game.minionQueue.push({ type: a.summonType, from: m });
     m.summonsDone += 1;
     emitVfx("bossSummon", { m });
     addEffect({ type: "text", text: "졸개 소환!", x: m.x, y: m.y - 0.7, color: "#9be36a", time: BALANCE.effects.text });
     pushEvent(getMonsterData(m).name + "이(가) 졸개 " + a.summonCount + "마리를 불렀습니다!", "#9be36a");
+  }
+}
+
+// 대기 중 졸개를 간격마다 1마리씩 등장시킴 (보스가 죽었으면 보스가 죽은 자리에서)
+function updateMinionQueue(dt) {
+  if (game.minionQueue.length === 0) return;
+  game.minionTimer -= dt;
+  while (game.minionQueue.length > 0 && game.minionTimer <= 0) {
+    const q = game.minionQueue.shift();
+    spawnMonster(q.type, q.from);
+    game.minionTimer += getMonsterData(q.from).ability.summonInterval;
   }
 }
 
@@ -673,6 +698,7 @@ function debugJumpToWave(wave) {
   game.projectiles = [];
   game.fires = [];
   game.spawnQueue = [];
+  game.minionQueue = [];
   game.boss = null;
   return true;
 }
@@ -1496,6 +1522,7 @@ function updateGame(dt) {
       game.spawnTimer += BALANCE.wave.spawnInterval;
     }
   }
+  updateMinionQueue(dt); // 고블린 족장 졸개
 
   // 2) 상태 이상 시간 감소, 몬스터 이동, 출구 도달 시 생명력 감소
   for (const m of game.monsters) {

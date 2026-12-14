@@ -265,7 +265,7 @@ function addCell(name, desc, opts) {
 
   const cell = {
     canvas: c, ctx: g, every: opts.every || 1.2, t: 0, next: opts.delay || 0.3, count: 0, act: opts.act || (() => {}),
-    respawn: [],
+    respawn: [], tick: opts.tick || null,
     game: { monsters: [], projectiles: [], effects: [], fires: [], slots: [], augments: [], pathY: opts.pathY },
     fx: { particles: [], numbers: [], shapes: [] },
   };
@@ -456,13 +456,27 @@ addCell(mythic("nox").name + " - 즉사", getAbilityText(makeUnit("nox", "mythic
 // ----- 보스 스킬 -----
 const BOSS_POS = [2.9, 1.2];
 
-addCell(BALANCE.bosses.goblinChief.name + " - 졸개 소환", "", { monsters: [["goblinChief", ...BOSS_POS]], every: 3,
+// 졸개는 게임과 같이 summonInterval초마다 1마리씩 나옴 (c.minionsLeft, updateCell에서 처리)
+const GOBLIN_SUMMON = BALANCE.bosses.goblinChief.ability;
+addCell(BALANCE.bosses.goblinChief.name + " - 졸개 소환", GOBLIN_SUMMON.summonCount + "마리, " + GOBLIN_SUMMON.summonInterval + "초 간격", { monsters: [["goblinChief", ...BOSS_POS]],
+  every: GOBLIN_SUMMON.summonCount * GOBLIN_SUMMON.summonInterval + 1.5,
   act: (c) => {
     const boss = game.monsters[0];
     handleVfx("bossSummon", { m: boss });
     addEffect({ type: "text", text: "졸개 소환!", x: boss.x, y: boss.y - 0.7, color: "#9be36a", time: BALANCE.effects.text });
     game.monsters = game.monsters.filter((m) => m === boss);
-    for (let i = 0; i < 3; i++) game.monsters.push(makeMonster(BALANCE.bosses.goblinChief.ability.summonType, 0.6 + i * 0.6, 1.6 + (i % 2) * 0.4));
+    c.minionsLeft = GOBLIN_SUMMON.summonCount;
+    c.minionTimer = 0;
+  },
+  tick: (c, dt) => {
+    if (!c.minionsLeft) return;
+    c.minionTimer -= dt;
+    while (c.minionsLeft > 0 && c.minionTimer <= 0) {
+      const i = GOBLIN_SUMMON.summonCount - c.minionsLeft;
+      game.monsters.push(makeMonster(GOBLIN_SUMMON.summonType, 0.4 + i * (2.0 / Math.max(1, GOBLIN_SUMMON.summonCount - 1)), 1.6 + (i % 2) * 0.4));
+      c.minionsLeft -= 1;
+      c.minionTimer += GOBLIN_SUMMON.summonInterval;
+    }
   } });
 
 // 보스가 유닛 하나를 공격 불가로 만듦 (얼림 / 저주)
@@ -553,6 +567,7 @@ function updateCell(c, dt) {
     c.act(c);
   }
   if (c.later && c.t >= c.later.at) { c.later.run(); c.later = null; }
+  if (c.tick) c.tick(c, dt);
   if (c.clearAt && c.t >= c.clearAt) { c.slot.units = []; c.clearAt = 0; }
   for (const r of c.respawn) if (c.t >= r.at) refill(r.m);
   c.respawn = c.respawn.filter((r) => c.t < r.at);

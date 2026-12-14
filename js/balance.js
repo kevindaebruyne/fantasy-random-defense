@@ -334,7 +334,8 @@ const BALANCE = {
     goblinChief: {
       name: "고블린 족장", hpMul: 50, speed: 0.35, lifeDamage: 10, color: "#4f8a2a", radius: 0.5, shape: "circle", isBoss: true,
       // 체력이 summonAt 비율이 될 때마다 summonType 몬스터 summonCount마리 소환 (초반 난이도 조정: 배율 40 → 50, 졸개 5 → 7)
-      ability: { summonAt: [0.5, 0.25], summonCount: 7, summonType: "normal" },
+      // summonInterval: 졸개가 보스 위치에서 1마리씩 나오는 간격 (초, 게임 시간)
+      ability: { summonAt: [0.5, 0.25], summonCount: 7, summonType: "normal", summonInterval: 0.35 },
     },
     iceGiant: {
       name: "얼음 거인", hpMul: 45, speed: 0.35, lifeDamage: 10, color: "#8fd8ff", radius: 0.5, shape: "circle", isBoss: true,
@@ -370,8 +371,11 @@ const BALANCE = {
     spawnInterval: 0.8,   // 몬스터 등장 간격 (초)
     baseHp: 35,           // 1웨이브 일반 몬스터 체력
     hpGrowth: 1.225,      // 웨이브마다 체력 배율 (12단계 조정: 1.14 → 1.225)
-    earlyHpMult: 1.4,     // 초반 몬스터 체력 추가 배율 (초반 난이도 조정)
-    earlyHpMultUntil: 9,  // 이 웨이브까지 earlyHpMult 적용 (10웨이브 보스 웨이브는 제외)
+    // 초반 몬스터 체력 추가 배율 (초반 난이도 조정: ×1.4 → 구간별). 목록에 없는 웨이브는 ×1 (10웨이브 보스 웨이브 제외)
+    earlyHpMult: [
+      { from: 1, to: 5, mult: 2.0 },
+      { from: 6, to: 9, mult: 1.7 },
+    ],
 
     // 웨이브 구간별 몬스터 구성 (보스 웨이브 제외)
     composition: [
