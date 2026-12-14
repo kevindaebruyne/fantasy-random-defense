@@ -115,6 +115,7 @@ const Sprites = (() => {
   const AP = 12; // 한 칸의 큰 픽셀 수
   const backgroundCache = {}; // 장 번호 → 완성된 배경 Canvas
   const lavaSpots = {};       // 장 번호 → 용암 웅덩이 [큰 픽셀 x, y, 반지름] (밝아졌다 어두워졌다)
+  const campfires = {};       // 장 번호 → 모닥불 [큰 픽셀 x, y] (불꽃·연기는 매 프레임 draw.js에서)
 
   // 장 번호의 배경 (처음 부를 때 4장 모두 만들어 둔다)
   function getBackground(T, cols, rows, pathTiles, chapter = 1) {
@@ -128,6 +129,10 @@ const Sprites = (() => {
 
   function getLavaSpots(chapter) {
     return lavaSpots[chapter] || [];
+  }
+
+  function getCampfire(chapter) {
+    return campfires[chapter] || null;
   }
 
   function buildBackground(T, cols, rows, pathTiles, ch) {
@@ -153,15 +158,16 @@ const Sprites = (() => {
     }
     // 1장: 풀잎 (2픽셀 세로)
     if (ch.id === 1) {
-      for (let i = 0; i < W * H * 0.02; i++) {
+      for (let i = 0; i < W * H * 0.01; i++) {
         const x = Math.floor(rand() * W);
         const y = Math.floor(rand() * H);
-        g.fillStyle = "#6fb84e";
+        g.fillStyle = "#447c32";
         g.fillRect(x, y, 1, 2);
-        g.fillStyle = "#b6ec8c";
+        g.fillStyle = "#6b8a3a";
         g.fillRect(x + 1, y + 1, 1, 1);
       }
     }
+    const pathEdgePixels = []; // 1장: 길 테두리 풀 덩이 후보
 
     // 길 (바탕과 닿는 쪽은 진한 테두리)
     for (const key of pathTiles) {
@@ -202,6 +208,7 @@ const Sprites = (() => {
         for (let i = 0; i < AP; i++) {
           const px = horizontal ? ex + i : ex;
           const py = horizontal ? ey : ey + i;
+          if (ch.id === 1 && i % 4 === 2) pathEdgePixels.push([px, py]);
           if (ch.id === 2 && rand() < 0.55) {
             g.fillStyle = "#ffffff";
             g.fillRect(px, py, 1, 1);
@@ -221,6 +228,9 @@ const Sprites = (() => {
       }
     }
 
+    // 1장: 숲 장식 (그늘, 독버섯, 큰 나무, 수풀, 바위, 야영지, 풀 덩이)
+    if (ch.id === 1) decorateForest(g, ch, W, H, rand, isPath, slotSet, reserved, pathEdgePixels);
+
     // 배치 칸: 나무 테두리 + 밝은 돌판
     for (const s of BALANCE.map.slots) drawSlotPad(g, s.col * AP, s.row * AP, bg.dot1);
 
@@ -229,6 +239,7 @@ const Sprites = (() => {
     // 4배 확대해서 최종 배경으로
     const { c: canvas, g: big } = makeCanvas(cols * T, rows * T);
     big.drawImage(art, 0, 0, cols * T, rows * T);
+    if (ch.id === 1) forestOverlay(big, T, cols, rows, pathTiles, rand);
     return canvas;
   }
 
@@ -239,21 +250,11 @@ const Sprites = (() => {
       const fy = y0 + 2 + Math.floor(rand() * (AP - 4));
       const col = ch.bg.specks[Math.floor(rand() * ch.bg.specks.length)];
       g.fillStyle = col;
-      if (ch.id === 1 && rand() < 0.5) {
-        // 꽃 (가운데 점 + 꽃잎 4개)
-        g.fillRect(fx - 1, fy, 1, 1);
-        g.fillRect(fx + 1, fy, 1, 1);
-        g.fillRect(fx, fy - 1, 1, 1);
-        g.fillRect(fx, fy + 1, 1, 1);
-        g.fillStyle = "#ffb347";
-      }
       g.fillRect(fx, fy, 1, 1);
     }
   }
 
   // 장식 격자들 (글자 하나 = 큰 픽셀 하나)
-  const TREE = ["...kkkk...", ".kkGGggkk.", "kGGGGGggGk", "kGGGGGGgGk", "kGgGGGGGGk", "kGGGGGGGGk", ".kGGGGGGk.", "..kkTTkk..", "....TT....", "...tTTt..."];
-  const BERRY_BUSH = ["..kkk..", ".kGGGk.", "kGrGGrk", "kGGrGGk", ".kkkkk."];
   const PINE = ["....k....", "...kWk...", "..kWWWk..", "..kPPPk..", ".kWWWWWk.", ".kPPpPPk.", "kWWWWWWWk", "kPPPpPPPk", "kkkkkkkkk", "....T....", "....T...."];
   const TOMB = ["..kkk..", ".kSSSk.", "kSSkSSk", "kSkkkSk", "kSSkSSk", "kSSkSSk", "kSSSSSk", "kkkkkkk"];
   const CROSS = ["..kkk..", "..kSk..", "kkkSkkk", "kSSSSSk", "kkkSkkk", "..kSk..", "..kSk..", ".kkkkk."];
@@ -266,17 +267,8 @@ const Sprites = (() => {
     const shadow = (x, y, w) => { g.fillStyle = "rgba(42, 29, 46, 0.18)"; g.fillRect(x, y, w, 1); };
 
     if (ch.id === 1) {
-      if (roll < 0.08) {
-        const x = ox(10), y = y0 + 1;
-        shadow(x + 2, y + 10, 6);
-        drawGrid(g, TREE, { k: "#3f7a2c", G: "#5aa83e", g: "#8fd866", T: "#7a4a22", t: "#4a2a12" }, x, y, 1);
-        return;
-      }
-      if (roll < 0.16) {
-        drawGrid(g, BERRY_BUSH, { k: "#3f7a2c", G: "#5aa83e", r: "#e8423a" }, ox(7), oy(5), 1);
-        return;
-      }
-      drawSpecks(g, ch, x0, y0, rand, rand() < 0.55 ? 1 + Math.floor(rand() * 2) : 0);
+      // 큰 장식은 decorateForest에서 (여기는 풀잎·낙엽 점만)
+      drawSpecks(g, ch, x0, y0, rand, roll < 0.3 ? 1 + Math.floor(rand() * 2) : 0);
     } else if (ch.id === 2) {
       if (roll < 0.1) {
         const x = ox(9), y = y0 + 1;
@@ -344,6 +336,224 @@ const Sprites = (() => {
       }
       drawSpecks(g, ch, x0, y0, rand, rand() < 0.45 ? 1 : 0);
     }
+  }
+
+  // ---------- 1장 고블린의 숲 ----------
+  const FOREST = { trunk: "#3a2414", trunkIn: "#5a3a1a", leafEdge: "#1f3d1f", leaf: "#2f5a2a", leafLit: "#3f7a34" };
+
+  // 큰 나무: 잎 덩이 가운데 (cx, cy), 반지름 r (큰 픽셀). 줄기는 잎 아래로 4칸
+  function drawBigTree(g, cx, cy, r) {
+    const F = FOREST;
+    g.fillStyle = "rgba(20, 40, 20, 0.3)"; // 발밑 그림자
+    g.fillRect(cx - 4, cy + r + 4, 9, 1);
+    g.fillStyle = F.trunk;
+    g.fillRect(cx - 2, cy, 5, r + 5);
+    g.fillRect(cx - 3, cy + r + 4, 7, 1);
+    g.fillStyle = F.trunkIn;
+    g.fillRect(cx - 1, cy, 2, r + 4);
+    // 잎 덩이: 원 3개를 겹쳐 울퉁불퉁하게
+    const h = Math.max(2, Math.floor(r / 2));
+    const lumps = [[cx, cy - 1, r], [cx - h, cy + 1, r - 2], [cx + h, cy + 1, r - 2]];
+    for (const [x, y, rr] of lumps) pixelDisc(g, x, y, rr + 1, F.leafEdge);
+    for (const [x, y, rr] of lumps) pixelDisc(g, x, y, rr, F.leaf);
+    // 밝은 잎: 왼쪽 위 계단 모서리 (밝은 원 위에 어두운 원을 오른쪽 아래로 비켜 덮음)
+    pixelDisc(g, cx - 1, cy - 2, r - 1, F.leafLit);
+    pixelDisc(g, cx + 1, cy - 1, r - 1, F.leaf);
+    pixelDisc(g, cx - h - 1, cy, r - 3, F.leafLit);
+    pixelDisc(g, cx - h, cy + 1, r - 3, F.leaf);
+  }
+
+  // 이끼 낀 바위
+  function drawMossRock(g, cx, cy, r) {
+    pixelDisc(g, cx, cy, r + 1, "#2a2a24");
+    pixelDisc(g, cx, cy, r, "#3a3a34");
+    pixelDisc(g, cx - 1, cy - 1, Math.max(1, r - 1), "#6a6a60");
+    pixelDisc(g, cx + 1, cy + 1, Math.max(1, r - 1), "#3a3a34");
+    g.fillStyle = FOREST.leafLit; // 이끼
+    g.fillRect(cx - r + 1, cy - r, r, 1);
+    g.fillRect(cx - r, cy - r + 1, 2, 1);
+    g.fillStyle = FOREST.leaf;
+    g.fillRect(cx, cy - r, 2, 1);
+  }
+
+  // 빨간 독버섯 (x, y: 갓 왼쪽 위)
+  function drawToadstool(g, x, y) {
+    g.fillStyle = "#e8e0cc";
+    g.fillRect(x + 1, y + 2, 2, 2);
+    g.fillStyle = "#8a1f1f";
+    g.fillRect(x, y + 2, 4, 1);
+    g.fillStyle = "#d63a3a";
+    g.fillRect(x + 1, y, 2, 1);
+    g.fillRect(x, y + 1, 4, 1);
+    g.fillStyle = "#ffffff";
+    g.fillRect(x + 1, y + 1, 1, 1);
+    g.fillRect(x + 2, y, 1, 1);
+  }
+
+  // 고블린 야영지 (x, y: 영역 왼쪽 위, 36 x 34 큰 픽셀). 모닥불 위치를 돌려줌
+  function drawGoblinCamp(g, x, y) {
+    // 천막 (뾰족한 삼각형): 왼쪽 밝은 천, 오른쪽 어두운 천, 가운데 입구
+    const tx = x + 25, ty = y + 4, th = 14;
+    for (let i = 0; i <= th; i++) {
+      const half = Math.floor(i * 0.6);
+      g.fillStyle = "#3a2414";
+      g.fillRect(tx - half - 1, ty + i, half * 2 + 3, 1);
+      if (i > 0 && i < th) {
+        g.fillStyle = "#a8743a";
+        g.fillRect(tx - half, ty + i, half, 1);
+        g.fillStyle = "#8a5a2b";
+        g.fillRect(tx, ty + i, half + 1, 1);
+      }
+    }
+    g.fillStyle = "#3a2414"; // 천막 기둥 끝
+    g.fillRect(tx, ty - 2, 1, 2);
+    for (let i = 0; i < 6; i++) { // 입구
+      const half = Math.floor(i * 0.5);
+      g.fillStyle = "#2a1810";
+      g.fillRect(tx - half, ty + th - 6 + i, half * 2 + 1, 1);
+    }
+    // 해골 토템: 막대 + 해골 + 빨간 천
+    const kx = x + 3, ky = y + 3;
+    g.fillStyle = "#3a2414";
+    g.fillRect(kx + 1, ky + 3, 2, 13);
+    g.fillStyle = "#5a3a1a";
+    g.fillRect(kx + 1, ky + 3, 1, 13);
+    g.fillStyle = "#2a1d2e";
+    g.fillRect(kx - 1, ky - 1, 6, 5);
+    g.fillStyle = "#e8e0cc";
+    g.fillRect(kx, ky, 4, 3);
+    g.fillRect(kx + 1, ky + 3, 2, 1);
+    g.fillStyle = "#2a1810";
+    g.fillRect(kx, ky + 1, 1, 1);
+    g.fillRect(kx + 3, ky + 1, 1, 1);
+    g.fillStyle = "#d63a3a";
+    g.fillRect(kx + 3, ky + 5, 2, 3);
+    g.fillRect(kx + 4, ky + 8, 1, 1);
+    // 모닥불 자리: 돌 고리 + 장작 (불꽃은 매 프레임)
+    const fx = x + 11, fy = y + 21;
+    const stones = [[-3, 0], [3, 0], [-2, 2], [2, 2], [0, 3], [-2, -2], [2, -2]];
+    for (const [dx, dy] of stones) {
+      g.fillStyle = "#3a3a34";
+      g.fillRect(fx + dx - 1, fy + dy, 2, 1);
+      g.fillStyle = "#6a6a60";
+      g.fillRect(fx + dx - 1, fy + dy - 1, 2, 1);
+    }
+    g.fillStyle = "#3a2414";
+    g.fillRect(fx - 2, fy + 1, 5, 1);
+    g.fillStyle = "#5a3a1a";
+    g.fillRect(fx - 1, fy, 3, 1);
+    // 끝이 뾰족한 나무 울타리 6개 + 가로대
+    const ry = y + 27;
+    g.fillStyle = "#3a2414";
+    g.fillRect(x + 4, ry + 3, 31, 1);
+    for (let i = 0; i < 6; i++) {
+      const sx = x + 4 + i * 6;
+      g.fillStyle = "#3a2414";
+      g.fillRect(sx, ry, 2, 7);
+      g.fillRect(sx, ry - 1, 1, 1);
+      g.fillStyle = "#5a3a1a";
+      g.fillRect(sx + 1, ry + 1, 1, 5);
+    }
+    return [fx, fy];
+  }
+
+  function decorateForest(g, ch, W, H, rand, isPath, slotSet, reserved, pathEdgePixels) {
+    const blocked = (c, r, useReserved) => isPath(c, r) || slotSet.has(c + "," + r) || (useReserved && reserved(c, r));
+    // 사각형(큰 픽셀)이 길·배치 칸에 닿지 않는지 (맵 밖은 비어 있다고 봄)
+    const free = (x, y, w, h, useReserved = true) => {
+      for (let r = Math.floor(Math.max(0, y) / AP); r <= Math.floor(Math.min(H - 1, y + h - 1) / AP); r++) {
+        for (let c = Math.floor(Math.max(0, x) / AP); c <= Math.floor(Math.min(W - 1, x + w - 1) / AP); c++) {
+          if (blocked(c, r, useReserved)) return false;
+        }
+      }
+      return true;
+    };
+    const treeFree = (cx, cy, r, useReserved = true) => free(cx - r - 3, cy - r - 2, r * 2 + 7, r * 2 + 8, useReserved);
+    const camp = { x: 180, y: 24, w: 36, h: 36 };
+    const inCamp = (x, y) => x > camp.x - 4 && y > camp.y - 4 && y < camp.y + camp.h;
+
+    // 나무 그늘 10~14개
+    let n = 0;
+    for (let tries = 0; n < 12 && tries < 200; tries++) {
+      const w = 6 + Math.floor(rand() * 7), h = 3 + Math.floor(rand() * 3);
+      const x = Math.floor(rand() * (W - w)), y = 14 + Math.floor(rand() * (H - h - 20));
+      if (!free(x, y, w, h) || inCamp(x, y)) continue;
+      g.fillStyle = "rgba(20, 40, 20, 0.18)";
+      g.fillRect(x, y, w, h);
+      g.fillRect(x + 1, y - 1, w - 2, 1);
+      n++;
+    }
+    // 빨간 독버섯 5개
+    n = 0;
+    for (let tries = 0; n < 5 && tries < 200; tries++) {
+      const x = Math.floor(rand() * (W - 6)), y = 20 + Math.floor(rand() * (H - 32));
+      if (!free(x - 1, y - 1, 6, 6) || inCamp(x, y)) continue;
+      drawToadstool(g, x, y);
+      n++;
+    }
+    // 길 테두리 풀 덩이
+    for (let i = 0; i < 8 && pathEdgePixels.length; i++) {
+      const [px, py] = pathEdgePixels[Math.floor(rand() * pathEdgePixels.length)];
+      g.fillStyle = FOREST.leaf;
+      g.fillRect(px - 1, py, 3, 1);
+      g.fillRect(px, py - 1, 1, 1);
+      g.fillStyle = FOREST.leafEdge;
+      g.fillRect(px - 1, py + 1, 3, 1);
+    }
+
+    // 고블린 야영지 (오른쪽 위 빈 자리)
+    if (free(camp.x, camp.y, camp.w, camp.h)) campfires[ch.id] = drawGoblinCamp(g, camp.x, camp.y);
+
+    // 빈 곳의 큰 나무와 이끼 바위
+    for (const [cx, cy, r] of [[12, 95, 7], [120, 99, 8], [10, 57, 7], [70, 34, 6]]) {
+      if (treeFree(cx, cy, r)) drawBigTree(g, cx, cy, r);
+    }
+    for (const [cx, cy, r] of [[128, 58, 3], [198, 76, 3], [32, 110, 2], [100, 112, 2]]) {
+      if (free(cx - r - 1, cy - r - 1, r * 2 + 3, r * 2 + 3)) drawMossRock(g, cx, cy, r);
+    }
+
+    // 아래쪽 가장자리 수풀 (4 큰 픽셀 = 16px 단위)
+    for (let x = 0; x < W; x += 4) {
+      if (!free(x, H - 6, 4, 6)) continue;
+      const h = 3 + Math.floor(rand() * 3);
+      g.fillStyle = FOREST.leafEdge;
+      g.fillRect(x, H - h, 4, h);
+      g.fillRect(x + 1, H - h - 1, 2, 1);
+      g.fillStyle = FOREST.leaf;
+      g.fillRect(x + 1, H - h, 2, 1);
+    }
+
+    // 위쪽 가장자리 큰 나무 두 줄 (뒷줄은 화면 밖으로 잘림, 앞줄은 비켜서 겹침)
+    for (let x = 4; x < W + 8; x += 10 + Math.floor(rand() * 3)) {
+      const r = 7 + Math.floor(rand() * 2);
+      const cy = -3 + Math.floor(rand() * 2);
+      if (treeFree(x, cy, r, false)) drawBigTree(g, x, cy, r);
+    }
+    for (let x = 9; x < W + 4; x += 11 + Math.floor(rand() * 3)) {
+      const r = 6 + Math.floor(rand() * 2);
+      const cy = 7 + Math.floor(rand() * 2);
+      if (treeFree(x, cy, r)) drawBigTree(g, x, cy, r);
+      else if (treeFree(x, 1, 5)) drawBigTree(g, x, 1, 5);
+    }
+  }
+
+  // 4배 확대한 뒤 그리는 것 (실제 픽셀 단위): 길 위 발자국, 맨 위 어두운 그늘
+  function forestOverlay(g, T, cols, rows, pathTiles, rand) {
+    const inside = [...pathTiles].map((k) => k.split(",").map(Number)).filter(([c, r]) => c >= 1 && c < cols - 2 && r >= 0 && r < rows);
+    const count = 10 + Math.floor(rand() * 5);
+    g.fillStyle = "#5a4024";
+    for (let i = 0; i < count && inside.length; i++) {
+      const [c, r] = inside[Math.floor(rand() * inside.length)];
+      const x = c * T + 10 + Math.floor(rand() * (T - 24));
+      const y = r * T + 10 + Math.floor(rand() * (T - 22));
+      g.fillRect(x, y, 6, 4);
+      g.fillRect(x + (rand() < 0.5 ? -3 : 7), y - 2, 2, 2);
+    }
+    const grad = g.createLinearGradient(0, 0, 0, 90);
+    grad.addColorStop(0, "rgba(10, 25, 10, 0.35)");
+    grad.addColorStop(1, "rgba(10, 25, 10, 0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, cols * T, 90);
   }
 
   // 배치 칸 받침 (12 x 12 칸 안에 10 x 10), shadowColor: 아래 그림자 색 (장마다 다름)
@@ -777,7 +987,7 @@ const Sprites = (() => {
 
   // rows: 격자, pal: 색, extra: 덧그림 [x, y, 폭, 높이, 색], fly: 떠서 날아감, aura: 뒤에 기운
   const MONSTER_LOOKS = {
-    // 1장 고블린 초원
+    // 1장 고블린의 숲
     goblinSoldier: { rows: GOB, pal: { G: "#7fbf3a", w: "#fff", B: "#8a5a2b", L: "#5a3a1a" }, extra: [[11, 5, 1, 4, "#d0d8e0"], [11, 9, 1, 1, "#6b4a2b"]] },
     wildWolf: { rows: WOLF, pal: { W: "#a08a70", e: "#ffd23f" } },
     goblinShield: { rows: GOB, pal: { G: "#6aa832", w: "#fff", B: "#5a6a7a", L: "#3a3a3a" }, extra: [[3, 0, 6, 2, "#8a96a8"], [5, -1, 2, 1, "#8a96a8"], [-1, 7, 4, 4, "#8a5a2b"], [0, 8, 2, 2, "#c9a227"]] },
@@ -1110,7 +1320,7 @@ const Sprites = (() => {
   }
 
   return {
-    getBackground, getLavaSpots, drawMapAnim, drawCastle, drawSlotHighlight, drawUnit, drawUnitBody, getUnitTip, drawMonster, drawMonsterBody, getMonsterDeathInfo, getMonsterScale, getMonsterLookKey, getMonsterColor, preload,
+    getBackground, getLavaSpots, getCampfire, drawMapAnim, drawCastle, drawSlotHighlight, drawUnit, drawUnitBody, getUnitTip, drawMonster, drawMonsterBody, getMonsterDeathInfo, getMonsterScale, getMonsterLookKey, getMonsterColor, preload,
     drawGrid, drawRects, pixelDisc, paintIcon, makeIcon,
   };
 })();

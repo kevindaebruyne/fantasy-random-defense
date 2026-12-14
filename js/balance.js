@@ -559,20 +559,21 @@ const BALANCE = {
 // monsters: 몬스터 종류(normal/fast/tank/elite)별 이름과 그림 키 (sprites.js의 MONSTER_LOOKS)
 // 보스 웨이브 졸개와 고블린 족장이 부르는 졸개는 그 장의 normal 그림을 쓴다
 // bg: 바탕 / 점1 / 점2 / 작은 점들 / 길 테두리 / 길 / 길 점1 / 길 점2
-// ambient: 주변 효과 (petals 꽃잎, snow 눈, fog 안개+초록 불씨, embers 불씨)
+// ambient: 주변 효과 (leaves 나뭇잎+모닥불 연기+빛줄기, snow 눈, fog 안개+초록 불씨, embers 불씨)
+// ambientMax: 그 장의 주변 효과 파편 최대 개수 (없으면 BALANCE.effects.chapter.maxAmbient)
 // music: 장 배경음악 (BGM.songs 키), glow: 장 전환 경계선 빛 색, sound: 장 전환 효과음 (파형, 음 높이 목록, 음량)
 // =============================================
 const CHAPTERS = [
   {
-    id: 1, music: "early", name: "고블린 초원", from: 1, to: 10, waves: "1~10웨이브", boss: "고블린 족장",
+    id: 1, music: "early", name: "고블린의 숲", from: 1, to: 10, waves: "1~10웨이브", boss: "고블린 족장",
     monsters: {
       normal: { name: "고블린 졸병", sprite: "goblinSoldier" },
       fast:   { name: "들늑대",      sprite: "wildWolf" },
       tank:   { name: "고블린 방패병", sprite: "goblinShield" },
       elite:  { name: "오우거",      sprite: "ogre" },
     },
-    bg: { base: "#8fd866", dot1: "#7cc657", dot2: "#a2e27a", specks: ["#ffffff", "#ffe066", "#ff9ac1"], pathEdge: "#c99a55", path: "#f0d49a", pathDot1: "#e2be7c", pathDot2: "#f8e3b4" },
-    ambient: "petals", glow: "#ffe066",
+    bg: { base: "#4f8a3a", dot1: "#447c32", dot2: "#5c9a44", specks: ["#7fbf3a", "#c9a227", "#6b8a3a"], pathEdge: "#3a2414", path: "#8a6a3e", pathDot1: "#7a5a32", pathDot2: "#a07a4a" },
+    ambient: "leaves", ambientMax: 40, glow: "#ffe066",
     sound: { type: "triangle", notes: [523, 659, 784, 1047], vol: 0.16 },
   },
   {

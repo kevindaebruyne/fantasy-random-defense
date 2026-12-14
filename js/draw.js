@@ -1385,9 +1385,10 @@ function updateChapterView(view, dt, W, H) {
   updateAmbient(view, dt, W, H);
 }
 
-// ---------- 주변 효과 (꽃잎, 눈, 안개, 불씨) ----------
+// ---------- 주변 효과 (나뭇잎과 모닥불 연기, 눈, 안개, 불씨) ----------
 
-const AMBIENT_RATE = { petals: 6, snow: 10, fog: 4, embers: 9 }; // 초당 생기는 수 (fog는 초록 불씨 수)
+const AMBIENT_RATE = { leaves: 0.9, snow: 10, fog: 4, embers: 9 }; // 초당 생기는 수 (fog는 초록 불씨 수)
+const SMOKE_RATE = 2; // 1장 모닥불 연기: 초당 생기는 수
 
 function rnd(a, b) {
   return a + Math.random() * (b - a);
@@ -1398,8 +1399,10 @@ function pick(list) {
 
 function spawnAmbient(view, kind, W, H, inside = false) {
   const p = { kind, age: 0, life: 60, phase: Math.random() * 6.28, size: 4 };
-  if (kind === "petals") {
-    Object.assign(p, { x: rnd(-40, W), y: inside ? rnd(0, H) : -6, vx: rnd(6, 14), vy: rnd(22, 38), sway: 14, color: pick(["#ff9ac1", "#ffd6e8", "#ffffff"]) });
+  if (kind === "leaf") {
+    Object.assign(p, { x: rnd(-20, W), y: inside ? rnd(0, H) : -6, vx: rnd(2, 8), vy: rnd(14, 24), sway: 16, life: 40, color: pick(["#c9a227", "#e0b84a", "#7fbf3a", "#6b8a3a"]) });
+  } else if (kind === "smoke") {
+    Object.assign(p, { vx: rnd(-2, 4), vy: rnd(-14, -9), sway: 3, life: rnd(2.5, 3.5), color: pick(["#8a8a84", "#a0a098"]) });
   } else if (kind === "snow") {
     Object.assign(p, { x: rnd(0, W + 40), y: inside ? rnd(0, H) : -4, vx: rnd(-8, -2), vy: rnd(28, 55), sway: 6, color: pick(["#ffffff", "#ffffff", "#e0f6ff"]) });
   } else if (kind === "fogBand") {
@@ -1420,7 +1423,7 @@ function updateAmbient(view, dt, W, H) {
   if (dt <= 0) return;
   const cfg = BALANCE.effects.chapter;
   const ch = getChapterData(view.current);
-  const max = cfg.maxAmbient;
+  const max = Math.min(cfg.maxAmbient, ch.ambientMax || cfg.maxAmbient);
 
   // 지금 장의 효과 만들기
   const live = view.ambient.filter((p) => p.fade === undefined);
@@ -1431,8 +1434,21 @@ function updateAmbient(view, dt, W, H) {
   while (view.spawnAcc >= 1) {
     view.spawnAcc -= 1;
     if (view.ambient.length >= max) continue;
-    const kind = { petals: "petals", snow: "snow", fog: "greenEmber", embers: "ember" }[ch.ambient];
+    const kind = { leaves: "leaf", snow: "snow", fog: "greenEmber", embers: "ember" }[ch.ambient];
     spawnAmbient(view, kind, W, H);
+  }
+  // 1장: 모닥불 연기
+  const fire = ch.ambient === "leaves" ? Sprites.getCampfire(ch.id) : null;
+  if (fire) {
+    view.smokeAcc = (view.smokeAcc || 0) + dt * SMOKE_RATE;
+    while (view.smokeAcc >= 1) {
+      view.smokeAcc -= 1;
+      if (view.ambient.length >= max) continue;
+      const p = spawnAmbient(view, "smoke", W, H);
+      const s = TILE / 12;
+      p.x = (fire[0] + rnd(-1, 1)) * s;
+      p.y = (fire[1] - 5) * s;
+    }
   }
 
   // 전환 경계선에서 튀는 작은 파편
@@ -1475,10 +1491,16 @@ function drawAmbient(view) {
       ctx.globalAlpha = a * p.alpha;
       ctx.fillRect(x + 8, y, p.w - 16, p.h);
       ctx.fillRect(x, y + 4, p.w, p.h - 8);
-    } else if (p.kind === "petals") {
+    } else if (p.kind === "leaf") {
       ctx.globalAlpha = a;
-      const flat = Math.sin(p.age * 5 + p.phase) > 0; // 뒤집히며 펄럭임
-      ctx.fillRect(x, y, flat ? 6 : 4, flat ? 2 : 4);
+      const flat = Math.sin(p.age * 3 + p.phase) > 0; // 뒤집히며 흔들림
+      ctx.fillRect(x, y, flat ? 4 : 2, 3);
+    } else if (p.kind === "smoke") {
+      // 천천히 커지며 사라짐
+      const k = p.age / p.life;
+      const size = Math.round((4 + k * 8) / 2) * 2;
+      ctx.globalAlpha = a * 0.35 * (1 - k);
+      ctx.fillRect(x - size / 2, y - size / 2, size, size);
     } else {
       // 불씨는 깜빡임
       const flick = p.kind === "ember" || p.kind === "greenEmber" ? 0.6 + 0.4 * Math.sin(p.age * 12 + p.phase) : 1;
@@ -1500,15 +1522,18 @@ function drawChapterMap(view, pathTiles) {
   if (!edge) {
     ctx.drawImage(cur, 0, 0);
     drawLavaGlow(view, view.current, null);
+    drawForestFx(view, view.current, null);
     return;
   }
   ctx.drawImage(Sprites.getBackground(TILE, cols, rows, pathTiles, view.from), 0, 0);
   drawLavaGlow(view, view.from, (x, y) => x >= edge(y));
+  drawForestFx(view, view.from, (x, y) => x >= edge(y));
   for (let y = 0; y < H; y += 4) {
     const w = Math.max(0, Math.min(W, edge(y)));
     if (w > 0) ctx.drawImage(cur, 0, y, w, 4, 0, y, w, 4);
   }
   drawLavaGlow(view, view.current, (x, y) => x < edge(y));
+  drawForestFx(view, view.current, (x, y) => x < edge(y));
 
   // 경계선 빛 줄
   const glow = getChapterData(view.current).glow;
@@ -1537,6 +1562,44 @@ function drawLavaGlow(view, chapter, show) {
     ctx.globalAlpha = k > 0 ? k * 0.55 : -k * 0.35;
     Sprites.pixelDisc(ctx, cx, cy, Math.max(1, r - 1), k > 0 ? "#fff3a0" : "#7a1f1a", s);
   });
+  ctx.globalAlpha = 1;
+}
+
+// 1장 숲: 빛줄기 3개(천천히 밝아졌다 어두워짐) + 모닥불 (show(x, y): 그 자리가 보이는지, 전환 중에만)
+const FOREST_RAYS = [[0.2, 44, 300, 6], [0.5, 36, 260, 7.5], [0.78, 48, 330, 5.5]]; // [시작 x 비율, 폭, 길이, 주기(초)]
+
+function drawForestFx(view, chapter, show) {
+  if (getChapterData(chapter).ambient !== "leaves") return;
+  const W = BALANCE.map.cols * TILE;
+  const t = view.clock;
+  // 빛줄기: 위에서 오른쪽 아래로 비스듬한 계단 띠
+  ctx.fillStyle = "rgb(255, 240, 170)";
+  FOREST_RAYS.forEach(([fx, w, len, period], i) => {
+    const alpha = 0.07 + 0.02 * Math.sin((t * Math.PI * 2) / period + i * 2.1);
+    const x0 = Math.round((W * fx) / 4) * 4;
+    for (let y = 0; y < len; y += 8) {
+      const x = x0 + (y / 8) * 4;
+      if (show && !show(x + w / 2, y)) continue;
+      ctx.globalAlpha = alpha * (1 - (0.3 * y) / len);
+      ctx.fillRect(x, y, w, 8);
+    }
+  });
+  // 모닥불: 옅은 빛 + 깜빡이는 불꽃
+  const fire = Sprites.getCampfire(chapter);
+  const s = TILE / 12;
+  if (fire && (!show || show(fire[0] * s, fire[1] * s))) {
+    const [fx, fy] = fire;
+    const frame = Math.floor(t * 8) % 4;
+    ctx.globalAlpha = 1;
+    Sprites.pixelDisc(ctx, fx, fy - 1, frame === 3 ? 10 : 9, "rgba(255, 180, 80, 0.12)", s);
+    const h = [3, 4, 3, 5][frame];
+    ctx.fillStyle = "#ff8c2a";
+    ctx.fillRect((fx - 1) * s, (fy - h) * s, 3 * s, h * s);
+    ctx.fillRect((fx + (frame % 2 ? -1 : 1)) * s, (fy - h - 1) * s, s, s);
+    ctx.fillStyle = "#ffe066";
+    ctx.fillRect(fx * s, (fy - h + 2) * s, s, (h - 2) * s);
+    ctx.fillRect((fx + (frame < 2 ? -1 : 1)) * s, (fy - 1) * s, s, s);
+  }
   ctx.globalAlpha = 1;
 }
 
