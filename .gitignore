@@ -3,3 +3,9 @@
 Thumbs.db
 CLAUDE.md
 .claude/
+
+# 스크린샷 캡처 도구 (내 컴퓨터에서만 씀, 커밋 안 함)
+node_modules/
+package.json
+package-lock.json
+tools/screenshot.js
