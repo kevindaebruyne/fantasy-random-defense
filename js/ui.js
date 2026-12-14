@@ -106,15 +106,9 @@ function drawSlots() {
   }
 }
 
-// 유닛 하나의 사거리 원 (맵 전체 사거리면 화면 테두리)
+// 유닛 하나의 사거리 원
 function drawRange(slot, unit) {
   const range = getUnitStats(unit).range;
-  if (!isFinite(range)) {
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = "rgba(255, 164, 27, 0.8)";
-    ctx.strokeRect(3, 3, canvas.width - 6, canvas.height - 6);
-    return;
-  }
   const pos = getUnitPos(slot, slot.units.indexOf(unit));
   ctx.beginPath();
   ctx.arc(pos.x * TILE, pos.y * TILE, range * TILE, 0, Math.PI * 2);
@@ -181,7 +175,7 @@ let pendingTooltip = null;
 function setTooltip(slot, unit) {
   const grade = BALANCE.grades[unit.grade];
   const stats = getUnitStats(unit);
-  const range = isFinite(stats.range) ? stats.range + "칸" : "맵 전체";
+  const range = stats.range + "칸";
   pendingTooltip = {
     x: (slot.col + 0.5) * TILE,
     y: slot.row * TILE - 4,
@@ -629,7 +623,7 @@ function renderInfoPanel() {
 
   const grade = BALANCE.grades[selectedUnit.grade];
   const stats = getUnitStats(selectedUnit);
-  const range = isFinite(stats.range) ? stats.range + "칸" : "맵 전체";
+  const range = stats.range + "칸";
   const price = getSellPrice(selectedUnit);
 
   elInfoContent.innerHTML =

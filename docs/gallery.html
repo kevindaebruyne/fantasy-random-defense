@@ -120,7 +120,7 @@ function unitStats(unit) {
 }
 function statLine(unit) {
   const s = unitStats(unit);
-  return "공격력 " + fmt(s.damage) + " · 공속 " + fmt(s.attackSpeed) + " · 사거리 " + (s.range === Infinity ? "맵 전체" : s.range + "칸");
+  return "공격력 " + fmt(s.damage) + " · 공속 " + fmt(s.attackSpeed) + " · 사거리 " + s.range + "칸";
 }
 // 보스 웨이브 (balance.js boss.waves에서 찾기)
 function bossWave(type) {

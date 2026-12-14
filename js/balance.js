@@ -105,7 +105,7 @@ const BALANCE = {
   },
 
   // ---------- 유닛 7종 (일반 등급 기준 능력치) ----------
-  // damage: 공격력, attackSpeed: 초당 공격 횟수, range: 사거리(칸, Infinity = 맵 전체)
+  // damage: 공격력, attackSpeed: 초당 공격 횟수, range: 사거리(칸)
   // legendaryName: 전설 등급일 때 이름, symbol: 유닛 안에 표시할 글자
   //
   // ability: 특수 능력. normal = 일반·희귀, epic = 영웅, legendary = 전설
@@ -153,7 +153,7 @@ const BALANCE = {
       },
     },
     sniper: {
-      name: "저격수", legendaryName: "매의 눈", damage: 50, attackSpeed: 0.4, range: Infinity, color: "#6b5a3f", symbol: "저",
+      name: "저격수", legendaryName: "매의 눈", damage: 50, attackSpeed: 0.4, range: 5, color: "#6b5a3f", symbol: "저",
       ability: {
         normal:    { bossBonus: 0.5 },
         epic:      { bossBonus: 1.0 },
@@ -369,7 +369,7 @@ const BALANCE = {
   // ---------- 웨이브 ----------
   wave: {
     totalWaves: 40,       // 이 웨이브 보스를 잡으면 클리어
-    spawnInterval: 0.8,   // 몬스터 등장 간격 (초)
+    spawnInterval: 0.6,   // 몬스터 등장 간격 (초) (0.8 → 0.6)
     baseHp: 35,           // 1웨이브 일반 몬스터 체력
     hpGrowth: 1.225,      // 웨이브마다 체력 배율 (12단계 조정: 1.14 → 1.225)
     // 초반 몬스터 체력 추가 배율 (초반 난이도 조정: ×1.4 → 구간별). 목록에 없는 웨이브는 ×1 (10웨이브 보스 웨이브 제외)
@@ -380,10 +380,10 @@ const BALANCE = {
 
     // 웨이브 구간별 몬스터 구성 (보스 웨이브 제외)
     composition: [
-      { from: 1, to: 1,  monsters: { normal: 20 } },
-      { from: 2, to: 2,  monsters: { normal: 16, fast: 4 } },
-      { from: 3, to: 5,  monsters: { normal: 12, fast: 5, tank: 3 } },
-      { from: 6, to: 40, monsters: { normal: 10, fast: 5, tank: 5 } },
+      { from: 1, to: 1,  monsters: { normal: 30 } },
+      { from: 2, to: 2,  monsters: { normal: 24, fast: 6 } },
+      { from: 3, to: 5,  monsters: { normal: 18, fast: 8, tank: 4 } },
+      { from: 6, to: 40, monsters: { normal: 15, fast: 8, tank: 7 } },
     ],
     eliteWaves: [5, 15, 25, 35],  // 엘리트가 추가되는 웨이브
     eliteCount: 1,
