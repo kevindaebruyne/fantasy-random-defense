@@ -683,7 +683,7 @@ let shownInfoKey = "";
 function renderGuide() {
   const lines = [
     ["coin", "소환", getSummonCost() + "골드로 랜덤 유닛을 뽑아요. 골드는 웨이브를 깰 때마다 들어와요."],
-    ["skilledMerge", "합성", "같은 캐릭터 3명이 한 칸에 모이면 한 단계 위 등급이 돼요."],
+    ["skilledMerge", "합성", "한 칸에는 같은 캐릭터만 2명까지 들어가요. 3번째가 오면 한 단계 위 등급으로 합성돼요."],
     ["guideMove", "이동", "웨이브 사이 준비 시간에만 드래그로 옮길 수 있어요. 다른 캐릭터 칸에 놓으면 자리가 바뀌어요."],
     ["guideUpgrade", "강화·판매", "강화 버튼은 그 등급 유닛 전체 공격력 +" + pct(BALANCE.upgrade.damagePerLevel) + ". 유닛을 누르고 S 키를 누르면 판매해요."],
     ["royalGrant", "보스", Math.min(...Object.keys(BALANCE.boss.waves).map(Number)) + "웨이브마다 보스가 나와요. 잡으면 증강 카드를 하나 골라요."],
