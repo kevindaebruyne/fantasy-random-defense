@@ -366,6 +366,27 @@ button.debug {
 }
 #infoContent .muted { font-size: 13px; color: var(--ink-soft); }
 
+/* 유닛을 고르지 않았을 때 플레이 가이드: 5줄 x 16px = 80px (내용 높이 82px 안) */
+#infoContent .guide {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 16px;
+}
+#infoContent .guide li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#infoContent .guide canvas.icon {
+  width: 16px;
+  height: 16px;
+}
+
 #btnSell {
   background: #ffc76b;
 }

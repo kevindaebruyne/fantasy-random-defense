@@ -1283,6 +1283,8 @@ const Sprites = (() => {
     mute: [["............", ".....k......", "....kk......", "...kkk......", "kkkkkk.R..R.", "kkkkkk..RR..", "kkkkkk..RR..", "kkkkkk.R..R.", "...kkk......", "....kk......", ".....k......", "............"], { R: "#ff4d4d" }],
     music: [["............", "....kkkkk...", "....kkkkk...", "....k...k...", "....k...k...", "....k...k...", "....k...k...", "...kk..kk...", "..kkk.kkk...", "..kkk.kkk...", "...k...k....", "............"], {}],
     musicOff: [["............", "..kkkkk.....", "..kkkkk.....", "..k...k.....", "..k...k.R..R", "..k...k..RR.", "..k...k..RR.", ".kk..kk.R..R", "kkk.kkk.....", "kkk.kkk.....", ".k...k......", "............"], { R: "#ff4d4d" }],
+    guideMove: [[".....kk.....", "....kBBk....", "...kBBBBk...", "..k.kBBk.k..", ".kBkkBBkkBk.", "kBBBBBBBBBBk", "kBBBBBBBBBBk", ".kBkkBBkkBk.", "..k.kBBk.k..", "...kBBBBk...", "....kBBk....", ".....kk....."], { B: "#6fc3ff" }],
+    guideUpgrade: [[".....kk.....", "....kGGk....", "...kGWGGk...", "..kGWGGGGk..", ".kGWGGGGGGk.", "kGGGGGGGGGGk", "kkkkGGGGkkkk", "...kGGGgk...", "...kGGGgk...", "...kGGGgk...", "...kggggk...", "...kkkkkk..."], { G: "#5dd87a", g: "#2e8a3e", W: "#c8ffd8" }],
     flame: [[".....k......", "....kOk.....", "....kOOk....", "...kOOOk.k..", "..kOOYOOkOk.", "..kOYYOOOOk.", ".kOOYYYOOOk.", ".kOYYWYYOOk.", ".kOYWWWYYOk.", ".kOYYWWYYOk.", "..kOYYYYOk..", "...kkkkkk..."], { O: "#ff7a1f", Y: "#ffd23f", W: "#fff6c0" }],
   };
 

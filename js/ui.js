@@ -674,16 +674,38 @@ function selectUnit(unit) {
 
 // 정보창 내용을 바꾸는 값들 (버프, 공격 불가, 강화 레벨). 이 값이 달라지면 정보창을 다시 그린다
 function getInfoKey(unit) {
-  if (!unit) return "";
+  if (!unit) return "guide|" + getSummonCost();
   return [unit.buff, unit.disabledTime > 0, getUpgradeLevel(unit.grade), unit.killBonus, getSeraphinaBonus(), game.augments.length].join("|");
 }
 let shownInfoKey = "";
+
+// 유닛을 고르지 않았을 때 정보창: 간단한 플레이 가이드 (숫자는 balance.js / 증강 반영 값)
+function renderGuide() {
+  const lines = [
+    ["coin", "소환", getSummonCost() + "골드로 랜덤 유닛을 뽑아요. 골드는 웨이브를 깰 때마다 들어와요."],
+    ["skilledMerge", "합성", "같은 캐릭터 3명이 한 칸에 모이면 한 단계 위 등급이 돼요."],
+    ["guideMove", "이동", "웨이브 사이 준비 시간에만 드래그로 옮길 수 있어요. 다른 캐릭터 칸에 놓으면 자리가 바뀌어요."],
+    ["guideUpgrade", "강화·판매", "강화 버튼은 그 등급 유닛 전체 공격력 +" + pct(BALANCE.upgrade.damagePerLevel) + ". 유닛을 누르고 S 키를 누르면 판매해요."],
+    ["royalGrant", "보스", Math.min(...Object.keys(BALANCE.boss.waves).map(Number)) + "웨이브마다 보스가 나와요. 잡으면 증강 카드를 하나 골라요."],
+  ];
+  const list = document.createElement("ul");
+  list.className = "guide";
+  for (const [icon, word, text] of lines) {
+    const li = document.createElement("li");
+    li.appendChild(Sprites.makeIcon(icon));
+    const b = document.createElement("b");
+    b.textContent = word;
+    li.append(b, " - " + text);
+    list.appendChild(li);
+  }
+  elInfoContent.replaceChildren(list);
+}
 
 // 정보창: 이름, 등급, 공격력, 공속, 사거리, 판매 가격, 능력 (글자는 모두 balance.js 데이터)
 function renderInfoPanel() {
   shownInfoKey = getInfoKey(selectedUnit);
   if (!selectedUnit) {
-    elInfoContent.innerHTML = '<span class="muted">유닛 클릭: 정보 보기 · 드래그: 다른 칸으로 이동 (같은 캐릭터 2명 칸에 놓으면 합성) · S: 판매</span>';
+    renderGuide();
     btnSell.hidden = true;
     btnCloseInfo.hidden = true;
     return;
@@ -718,7 +740,7 @@ function renderInfoPanel() {
 function updateHud() {
   // 선택한 유닛이 합성/판매로 사라졌으면 정보창 닫기, 버프가 바뀌었으면 다시 그리기
   if (selectedUnit && !findSlotOfUnit(selectedUnit)) selectUnit(null);
-  if (selectedUnit && getInfoKey(selectedUnit) !== shownInfoKey) renderInfoPanel();
+  if (getInfoKey(selectedUnit) !== shownInfoKey) renderInfoPanel();
 
   elLife.textContent = game.life + "/" + game.maxLife;
   elGold.textContent = game.gold;
