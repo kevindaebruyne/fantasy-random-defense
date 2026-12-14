@@ -28,9 +28,6 @@
 body {
   margin: 0;
   min-height: 100vh;
-  display: flex;
-  justify-content: center;
-  align-items: center;
   padding: 12px;
   color: var(--ink);
   font-family: var(--font);
@@ -46,6 +43,108 @@ body {
 
 b, strong {
   font-weight: normal;
+}
+
+/* ---------- 모든 페이지 공통: 머리말(제목 + 메뉴) / 꼬리말 ---------- */
+.site-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 6px 4px 12px;
+  color: var(--sun);
+  background: var(--ink);
+}
+
+.site-title {
+  font-size: 15px;
+  color: var(--sun);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.site-nav {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.site-nav a {
+  padding: 3px 12px;
+  font-size: 13px;
+  color: var(--paper);
+  text-decoration: none;
+  border: 2px solid transparent;
+}
+
+.site-nav a:hover {
+  border-color: var(--sun);
+}
+
+/* 지금 보고 있는 페이지 */
+.site-nav a.current {
+  color: var(--ink);
+  background: var(--sun);
+  border-color: var(--sun);
+}
+
+.site-nav a:focus-visible,
+.site-title:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+
+.site-footer {
+  font-size: 12px;
+  text-align: center;
+  color: var(--ink-soft);
+}
+
+/* ---------- 게임 페이지: 머리말 / 게임 / 꼬리말을 화면 가운데에 세로로 ---------- */
+/* 열 너비 = 게임 화면 너비 (머리말·꼬리말도 같은 너비로 늘어남) */
+.game-page {
+  display: grid;
+  justify-content: center;
+  align-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+/* 키가 작은 화면(예: 1366x768): 머리말·꼬리말을 게임 왼쪽 빈 곳에 세워서
+   게임 화면이 아래로 밀리지 않게 한다 */
+@media (max-height: 859px) and (min-width: 1340px) {
+  .game-page {
+    padding: 12px;
+  }
+
+  .game-page .site-header {
+    position: fixed;
+    top: 12px;
+    left: 8px;
+    width: 148px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .game-page .site-title {
+    white-space: normal;
+    word-break: keep-all;
+  }
+
+  .game-page .site-nav {
+    flex-direction: column;
+    margin-left: 0;
+  }
+
+  .game-page .site-footer {
+    position: fixed;
+    bottom: 8px;
+    left: 8px;
+    width: 148px;
+    text-align: left;
+    word-break: keep-all;
+  }
 }
 
 #app {
@@ -65,6 +164,8 @@ button,
 #message,
 .dev-panel,
 .how-to,
+.site-header,
+.site-nav a,
 #augmentTitle {
   clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
 }
