@@ -121,17 +121,35 @@ function drawHpBar(x, y, w, h, ratio) {
   ctx.fillRect(x, y, Math.max(0, Math.round(w * ratio)), Math.max(1, Math.floor(h / 3)));
 }
 
+// 몬스터마다 보이기만 하는 값: 나온 웨이브의 장(그림), 위아래로 비켜 그리는 거리(칸)
+// 판정 위치(m.x, m.y)는 그대로다
+const monsterLooks = new WeakMap();
+let monsterScatterOn = true; // 도감 시연에서는 끈다
+
+function getMonsterLook(m) {
+  let look = monsterLooks.get(m);
+  if (!look) {
+    const scatter = monsterScatterOn && !isBoss(m) ? (Math.random() * 2 - 1) * BALANCE.effects.chapter.scatter : 0;
+    look = { chapter: getChapter(game.wave || 1), dy: scatter };
+    monsterLooks.set(m, look);
+  }
+  return look;
+}
+
 function drawMonsters() {
   const now = performance.now();
-  for (const m of game.monsters) {
+  // 아래쪽(화면 y가 큰) 몬스터가 위에 보이도록 y 순서로 그림
+  const list = game.monsters.map((m) => ({ m, look: getMonsterLook(m) }));
+  list.sort((a, b) => a.m.y + a.look.dy - (b.m.y + b.look.dy));
+  for (const { m, look } of list) {
     const px = m.x * TILE;
-    const py = m.y * TILE;
+    const py = (m.y + look.dy) * TILE;
     const boss = isBoss(m);
     const s = Sprites.getMonsterScale(m.type);
     const state = getMonsterVisualState(m, now);
     const moving = !isStopped(m);
 
-    const headY = Sprites.drawMonster(ctx, m, px, py, now, state, moving);
+    const headY = Sprites.drawMonster(ctx, m, px, py, now, state, moving, look.chapter);
     const bodyW = (boss ? 16 : 12) * s;
     const feetY = py + (boss ? 16 : 9);
 
@@ -186,7 +204,7 @@ const tickDamage = new WeakMap();     // 몬스터 → 화상/불길 피해 모�
 let pendingCrit = null;               // 다음 명중이 치명타인 몬스터
 
 // 몬스터 종류별 파편 색
-const MONSTER_BITS = { normal: "#6ccf5a", fast: "#ff7a6b", tank: "#8a96a8", elite: "#a04dff", goblinChief: "#7fbf3a", iceGiant: "#9fd8ff", lich: "#5b3f8f", dragon: "#d6433a" };
+const MONSTER_BITS = { goblinChief: "#7fbf3a", iceGiant: "#9fd8ff", lich: "#5b3f8f", dragon: "#d6433a" };
 
 function addParticle(p) {
   if (fx.particles.length >= FX_LIMITS.particles) fx.particles.shift();
@@ -308,8 +326,8 @@ function onHitFx(d) {
 
 function onKillFx(m) {
   const x = m.x * TILE;
-  const y = m.y * TILE;
-  const color = MONSTER_BITS[m.type] || "#6ccf5a";
+  const y = (m.y + getMonsterLook(m).dy) * TILE;
+  const color = isBoss(m) ? MONSTER_BITS[m.type] : Sprites.getMonsterColor(m.type, getMonsterLook(m).chapter);
   if (isBoss(m)) {
     burst(x, y, [color, "#ffffff", "#ffd23f"], 40, 220, { life: 0.9, size: 6 });
     addShape({ type: "ring", x, y, color: "#ffffff", r0: 10, r1: 140, life: 0.6, width: 8 });
@@ -962,4 +980,267 @@ function makeAugmentCard(aug) {
     '<div class="aug-desc">' + aug.desc + "</div>";
   card.insertBefore(Sprites.makeIcon(aug.id), card.children[1]);
   return card;
+}
+
+// =============================================
+// 장(챕터) 배경과 연출: 보기만 하는 것, 게임 판정과 관계없음
+// view: { current, from, t, clock, ambient, spawnAcc } (ui.js와 도감이 각자 하나씩 가짐)
+// =============================================
+
+function makeChapterView(chapter = 1) {
+  return { current: chapter, from: chapter, t: -1, clock: 0, ambient: [], spawnAcc: 0, sparkAcc: 0 };
+}
+
+function getChapterData(id) {
+  return CHAPTERS.find((c) => c.id === id) || CHAPTERS[0];
+}
+
+// 바로 그 장으로 (연출 없음): 새 게임, 개발자 웨이브 이동
+function snapChapterView(view, chapter) {
+  view.current = chapter;
+  view.from = chapter;
+  view.t = -1;
+  view.ambient.length = 0;
+}
+
+// 장 전환 시작: 이전 장 주변 효과는 천천히 사라짐
+function startChapterTransition(view, chapter) {
+  view.from = view.current;
+  view.current = chapter;
+  view.t = 0;
+  for (const p of view.ambient) if (p.fade === undefined) p.fade = BALANCE.effects.chapter.oldFadeTime;
+}
+
+// 부드럽게 빨라졌다 느려짐
+function easeInOut(k) {
+  return k * k * (3 - 2 * k);
+}
+
+// 전환 중 경계선 x 위치 (y 줄마다 물결, 4픽셀 계단). 전환이 아니면 null
+function getChapterEdge(view, W) {
+  const cfg = BALANCE.effects.chapter;
+  if (view.t < 0 || view.t >= cfg.transitionTime) return null;
+  const p = easeInOut(view.t / cfg.transitionTime);
+  const A = cfg.waveAmp;
+  const t = view.t;
+  return (y) => {
+    const wave = A * (0.6 * Math.sin(y / 37 + t * 5) + 0.4 * Math.sin(y / 13 - t * 3));
+    return Math.round((p * (W + A * 2) - A + wave) / 4) * 4;
+  };
+}
+
+// 매 프레임 시간 진행 (dt: 일시정지면 0)
+function updateChapterView(view, dt, W, H) {
+  const cfg = BALANCE.effects.chapter;
+  view.clock += dt;
+  if (view.t >= 0) {
+    view.t += dt;
+    if (view.t > Math.max(cfg.transitionTime, cfg.bannerTime, cfg.flashTime)) view.t = -1;
+  }
+  updateAmbient(view, dt, W, H);
+}
+
+// ---------- 주변 효과 (꽃잎, 눈, 안개, 불씨) ----------
+
+const AMBIENT_RATE = { petals: 6, snow: 10, fog: 4, embers: 9 }; // 초당 생기는 수 (fog는 초록 불씨 수)
+
+function rnd(a, b) {
+  return a + Math.random() * (b - a);
+}
+function pick(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function spawnAmbient(view, kind, W, H, inside = false) {
+  const p = { kind, age: 0, life: 60, phase: Math.random() * 6.28, size: 4 };
+  if (kind === "petals") {
+    Object.assign(p, { x: rnd(-40, W), y: inside ? rnd(0, H) : -6, vx: rnd(6, 14), vy: rnd(22, 38), sway: 14, color: pick(["#ff9ac1", "#ffd6e8", "#ffffff"]) });
+  } else if (kind === "snow") {
+    Object.assign(p, { x: rnd(0, W + 40), y: inside ? rnd(0, H) : -4, vx: rnd(-8, -2), vy: rnd(28, 55), sway: 6, color: pick(["#ffffff", "#ffffff", "#e0f6ff"]) });
+  } else if (kind === "fogBand") {
+    const w = Math.round(rnd(160, 280) / 4) * 4;
+    Object.assign(p, { x: inside ? rnd(-w, W) : -w, y: Math.round(rnd(0, H - 40) / 4) * 4, w, h: Math.round(rnd(24, 40) / 4) * 4, vx: rnd(8, 16), vy: 0, sway: 0, alpha: rnd(0.1, 0.16), color: "#e8e0ff" });
+  } else if (kind === "greenEmber") {
+    Object.assign(p, { x: rnd(0, W), y: H + 4, vx: 0, vy: rnd(-34, -18), sway: 8, life: rnd(5, 8), color: pick(["#5dff8a", "#b8ffcc"]) });
+  } else if (kind === "ember") {
+    Object.assign(p, { x: rnd(0, W), y: H + 4, vx: rnd(-5, 5), vy: rnd(-60, -30), sway: 10, life: rnd(3, 6), color: pick(["#ff8c2a", "#ffe066", "#ff5a3a"]) });
+  } else if (kind === "spark") {
+    Object.assign(p, { vx: rnd(30, 140), vy: rnd(-70, 70), sway: 0, life: rnd(0.3, 0.6) });
+  }
+  view.ambient.push(p);
+  return p;
+}
+
+function updateAmbient(view, dt, W, H) {
+  if (dt <= 0) return;
+  const cfg = BALANCE.effects.chapter;
+  const ch = getChapterData(view.current);
+  const max = cfg.maxAmbient;
+
+  // 지금 장의 효과 만들기
+  const live = view.ambient.filter((p) => p.fade === undefined);
+  if (ch.ambient === "fog" && live.filter((p) => p.kind === "fogBand").length < 5 && view.ambient.length < max) {
+    spawnAmbient(view, "fogBand", W, H, true); // 화면 안 아무 곳에서 천천히 나타남
+  }
+  view.spawnAcc += dt * AMBIENT_RATE[ch.ambient];
+  while (view.spawnAcc >= 1) {
+    view.spawnAcc -= 1;
+    if (view.ambient.length >= max) continue;
+    const kind = { petals: "petals", snow: "snow", fog: "greenEmber", embers: "ember" }[ch.ambient];
+    spawnAmbient(view, kind, W, H);
+  }
+
+  // 전환 경계선에서 튀는 작은 파편
+  const edge = getChapterEdge(view, W);
+  if (edge) {
+    view.sparkAcc += dt * 40;
+    while (view.sparkAcc >= 1) {
+      view.sparkAcc -= 1;
+      if (view.ambient.length >= max) continue;
+      const y = Math.round(rnd(0, H) / 4) * 4;
+      const p = spawnAmbient(view, "spark", W, H);
+      p.x = edge(y);
+      p.y = y;
+      p.color = Math.random() < 0.6 ? ch.glow : "#ffffff";
+    }
+  }
+
+  for (const p of view.ambient) {
+    p.age += dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.fade !== undefined) p.fade -= dt;
+  }
+  view.ambient = view.ambient.filter((p) => p.age < p.life && (p.fade === undefined || p.fade > 0) &&
+    p.y < H + 10 && p.y > -12 && p.x < W + 60 + (p.w || 0) && p.x > -80 - (p.w || 0));
+}
+
+function drawAmbient(view) {
+  const cfg = BALANCE.effects.chapter;
+  for (const p of view.ambient) {
+    let a = Math.min(1, p.age / (p.kind === "fogBand" ? 3 : 0.4));
+    if (p.life < 60) a = Math.min(a, (p.life - p.age) / (p.life * 0.3));
+    if (p.fade !== undefined) a *= Math.max(0, p.fade / cfg.oldFadeTime);
+    if (a <= 0) continue;
+    const sx = p.sway ? Math.sin(p.age * 2 + p.phase) * p.sway : 0;
+    const x = Math.round((p.x + sx) / 2) * 2;
+    const y = Math.round(p.y / 2) * 2;
+    ctx.fillStyle = p.color;
+    if (p.kind === "fogBand") {
+      ctx.globalAlpha = a * p.alpha;
+      ctx.fillRect(x + 8, y, p.w - 16, p.h);
+      ctx.fillRect(x, y + 4, p.w, p.h - 8);
+    } else if (p.kind === "petals") {
+      ctx.globalAlpha = a;
+      const flat = Math.sin(p.age * 5 + p.phase) > 0; // 뒤집히며 펄럭임
+      ctx.fillRect(x, y, flat ? 6 : 4, flat ? 2 : 4);
+    } else {
+      // 불씨는 깜빡임
+      const flick = p.kind === "ember" || p.kind === "greenEmber" ? 0.6 + 0.4 * Math.sin(p.age * 12 + p.phase) : 1;
+      ctx.globalAlpha = a * flick;
+      ctx.fillRect(x, y, p.size, p.size);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- 배경 그리기 (전환 중이면 새 배경이 왼쪽부터 덮음) ----------
+
+function drawChapterMap(view, pathTiles) {
+  const { cols, rows } = BALANCE.map;
+  const W = cols * TILE;
+  const H = rows * TILE;
+  const cur = Sprites.getBackground(TILE, cols, rows, pathTiles, view.current);
+  const edge = getChapterEdge(view, W);
+  if (!edge) {
+    ctx.drawImage(cur, 0, 0);
+    drawLavaGlow(view, view.current, null);
+    return;
+  }
+  ctx.drawImage(Sprites.getBackground(TILE, cols, rows, pathTiles, view.from), 0, 0);
+  drawLavaGlow(view, view.from, (x, y) => x >= edge(y));
+  for (let y = 0; y < H; y += 4) {
+    const w = Math.max(0, Math.min(W, edge(y)));
+    if (w > 0) ctx.drawImage(cur, 0, y, w, 4, 0, y, w, 4);
+  }
+  drawLavaGlow(view, view.current, (x, y) => x < edge(y));
+
+  // 경계선 빛 줄
+  const glow = getChapterData(view.current).glow;
+  for (let y = 0; y < H; y += 4) {
+    const x = edge(y);
+    if (x < -8 || x > W + 8) continue;
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - 8, y, 16, 4);
+    ctx.globalAlpha = 0.9;
+    ctx.fillRect(x - 4, y, 8, 4);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x - 2, y, 4, 4);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// 용암 웅덩이가 밝아졌다 어두워졌다 (show(x, y): 그 자리가 보이는지, 전환 중에만)
+function drawLavaGlow(view, chapter, show) {
+  const spots = Sprites.getLavaSpots(chapter);
+  if (spots.length === 0) return;
+  const s = TILE / 12;
+  spots.forEach(([cx, cy, r], i) => {
+    if (show && !show(cx * s, cy * s)) return;
+    const k = Math.sin(view.clock * 2.2 + i * 1.7);
+    ctx.globalAlpha = k > 0 ? k * 0.55 : -k * 0.35;
+    Sprites.pixelDisc(ctx, cx, cy, Math.max(1, r - 1), k > 0 ? "#fff3a0" : "#7a1f1a", s);
+  });
+  ctx.globalAlpha = 1;
+}
+
+// ---------- 흰 번쩍임 + 가운데 장 이름 띠 (맨 위에 그림) ----------
+
+function drawChapterOverlay(view) {
+  if (view.t < 0) return;
+  const cfg = BALANCE.effects.chapter;
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  const t = view.t;
+
+  if (t < cfg.flashTime) {
+    ctx.globalAlpha = cfg.flashAlpha * (1 - t / cfg.flashTime);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
+
+  if (t >= cfg.bannerTime) return;
+  const k = Math.min(1, t / 0.3, (cfg.bannerTime - t) / 0.4);
+  const bandH = Math.round((76 * k) / 4) * 4;
+  if (bandH <= 0) return;
+  const ch = getChapterData(view.current);
+  const cy = Math.round(H / 2);
+  const top = cy - bandH / 2;
+  ctx.globalAlpha = 0.92;
+  ctx.fillStyle = "#3b2414";
+  ctx.fillRect(0, top, W, bandH);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = ch.glow;
+  ctx.fillRect(0, top, W, 4);
+  ctx.fillRect(0, top + bandH - 4, W, 4);
+  if (k < 0.7) return;
+  ctx.globalAlpha = Math.min(1, (k - 0.7) / 0.3);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#2a1d2e";
+  ctx.font = "26px " + PX_FONT;
+  const line1 = ch.id + "장 · " + ch.name;
+  ctx.strokeText(line1, W / 2, cy - 11);
+  ctx.fillStyle = "#ffe9b0";
+  ctx.fillText(line1, W / 2, cy - 11);
+  ctx.font = "14px " + PX_FONT;
+  ctx.lineWidth = 4;
+  const line2 = ch.waves + " · 보스: " + ch.boss;
+  ctx.strokeText(line2, W / 2, cy + 18);
+  ctx.fillStyle = "#e8d5b0";
+  ctx.fillText(line2, W / 2, cy + 18);
+  ctx.globalAlpha = 1;
 }

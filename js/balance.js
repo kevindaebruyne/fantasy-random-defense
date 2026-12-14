@@ -301,6 +301,22 @@ const BALANCE = {
       foldSteps: 4,       // 펼치기/접기 단계 수 (픽셀 느낌으로 끊어서 움직임)
       foldTime: 0.25,     // 펼치기(또는 접기)에 걸리는 시간 (초)
     },
+    // 장(챕터) 연출: 보기만 하는 연출, 게임 판정과 관계없음 (장 데이터는 아래 CHAPTERS)
+    chapter: {
+      transitionTime: 2.4,  // 새 배경이 왼쪽에서 오른쪽으로 덮이는 시간 (초)
+      bannerTime: 3.2,      // 가운데 장 이름 띠 표시 시간 (초)
+      flashAlpha: 0.25,     // 시작할 때 흰 번쩍임 진하기
+      flashTime: 0.5,       // 흰 번쩍임이 사라지는 시간 (초)
+      oldFadeTime: 1.5,     // 이전 장 주변 효과가 사라지는 시간 (초)
+      scatter: 0.25,        // 몬스터를 위아래로 흩어 그리는 정도 (±칸, 보이기만 함)
+      maxAmbient: 120,      // 주변 효과 파편 최대 개수
+      waveAmp: 24,          // 경계선 물결 크기 (픽셀)
+      noteStart: 0.55,      // 효과음: "휙" 소리 뒤 짧은 음이 시작하는 시각 (초)
+      noteGap: 0.16,        // 효과음: 짧은 음 사이 간격 (초)
+      whooshTime: 1.3,      // 효과음: "휙" 소리 길이 (초)
+      whooshFrom: 250,      // 효과음: "휙" 시작 높이 (Hz)
+      whooshTo: 2400,       // 효과음: "휙" 끝 높이 (Hz)
+    },
   },
 
   // ---------- 알림 문구 표시 시간 (초) ----------
@@ -466,3 +482,69 @@ const BALANCE = {
     },
   },
 };
+
+// =============================================
+// 장(챕터): 10웨이브마다 맵 배경과 몬스터 그림이 바뀐다 (보이는 것만, 능력치는 같음)
+// monsters: 몬스터 종류(normal/fast/tank/elite)별 이름과 그림 키 (sprites.js의 MONSTER_LOOKS)
+// 보스 웨이브 졸개와 고블린 족장이 부르는 졸개는 그 장의 normal 그림을 쓴다
+// bg: 바탕 / 점1 / 점2 / 작은 점들 / 길 테두리 / 길 / 길 점1 / 길 점2
+// ambient: 주변 효과 (petals 꽃잎, snow 눈, fog 안개+초록 불씨, embers 불씨)
+// glow: 장 전환 경계선 빛 색, sound: 장 전환 효과음 (파형, 음 높이 목록, 음량)
+// =============================================
+const CHAPTERS = [
+  {
+    id: 1, name: "고블린 초원", from: 1, to: 10, waves: "1~10웨이브", boss: "고블린 족장",
+    monsters: {
+      normal: { name: "고블린 졸병", sprite: "goblinSoldier" },
+      fast:   { name: "들늑대",      sprite: "wildWolf" },
+      tank:   { name: "고블린 방패병", sprite: "goblinShield" },
+      elite:  { name: "오우거",      sprite: "ogre" },
+    },
+    bg: { base: "#8fd866", dot1: "#7cc657", dot2: "#a2e27a", specks: ["#ffffff", "#ffe066", "#ff9ac1"], pathEdge: "#c99a55", path: "#f0d49a", pathDot1: "#e2be7c", pathDot2: "#f8e3b4" },
+    ambient: "petals", glow: "#ffe066",
+    sound: { type: "triangle", notes: [523, 659, 784, 1047], vol: 0.16 },
+  },
+  {
+    id: 2, name: "얼어붙은 설원", from: 11, to: 20, waves: "11~20웨이브", boss: "얼음 거인",
+    monsters: {
+      normal: { name: "새끼 설인",   sprite: "yetiCub" },
+      fast:   { name: "서리 늑대",   sprite: "frostWolf" },
+      tank:   { name: "얼음 골렘",   sprite: "iceGolem" },
+      elite:  { name: "설인 우두머리", sprite: "yetiChief" },
+    },
+    bg: { base: "#e6f3fb", dot1: "#d2e6f3", dot2: "#f6fbff", specks: ["#ffffff", "#bfe4ff", "#9fd8ff"], pathEdge: "#8fb8d8", path: "#cfe6f5", pathDot1: "#b8d6ec", pathDot2: "#e8f4fc" },
+    ambient: "snow", glow: "#ffffff",
+    sound: { type: "sine", notes: [587, 740, 880, 1175, 1480], vol: 0.16 },
+  },
+  {
+    id: 3, name: "저주받은 묘지", from: 21, to: 30, waves: "21~30웨이브", boss: "리치",
+    monsters: {
+      normal: { name: "해골 병사", sprite: "skeleton" },
+      fast:   { name: "흡혈 박쥐", sprite: "vampireBat" },
+      tank:   { name: "해골 기사", sprite: "skeletonKnight" },
+      elite:  { name: "망령 군주", sprite: "wraithLord" },
+    },
+    bg: { base: "#7d6b9a", dot1: "#6c5a88", dot2: "#8e7cab", specks: ["#5dff8a", "#c9b8e8", "#3e2a66"], pathEdge: "#4a3c4e", path: "#a8957a", pathDot1: "#968268", pathDot2: "#b8a68a" },
+    ambient: "fog", glow: "#5dff8a",
+    sound: { type: "square", notes: [440, 415, 349, 330, 262], vol: 0.05 },
+  },
+  {
+    id: 4, name: "불타는 화산", from: 31, to: 40, waves: "31~40웨이브", boss: "고대 드래곤",
+    monsters: {
+      normal: { name: "화염 임프", sprite: "fireImp" },
+      fast:   { name: "불꽃 박쥐", sprite: "flameBat" },
+      tank:   { name: "용암 골렘", sprite: "lavaGolem" },
+      elite:  { name: "새끼 와이번", sprite: "wyvernling" },
+    },
+    bg: { base: "#7a3b2e", dot1: "#6a3024", dot2: "#8c4a36", specks: ["#ff8c2a", "#ffe066", "#3a2020"], pathEdge: "#3a1a14", path: "#b0886a", pathDot1: "#9a7458", pathDot2: "#c49a78" },
+    ambient: "embers", glow: "#ff8c2a",
+    sound: { type: "sawtooth", notes: [196, 247, 294, 392, 494], vol: 0.05 },
+  },
+];
+
+// 웨이브 번호 → 장 번호 (1~4). 범위 밖이면 가장 가까운 장
+function getChapter(wave) {
+  if (!(wave >= CHAPTERS[0].from)) return CHAPTERS[0].id;
+  for (const ch of CHAPTERS) if (wave <= ch.to) return ch.id;
+  return CHAPTERS[CHAPTERS.length - 1].id;
+}

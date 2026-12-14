@@ -30,6 +30,10 @@ h1 { font-size: 26px; font-weight: normal; margin: 0 0 4px; }
 .fx-cell canvas { display: block; width: 384px; height: 240px; border: 3px solid var(--ink); image-rendering: pixelated; image-rendering: crisp-edges; }
 .fx-cell .name { margin-top: 4px; font-size: 14px; }
 .fx-cell .stat { font-size: 12px; }
+.bg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.bg-grid canvas, #chapterDemo { display: block; width: 100%; height: auto; border: 3px solid var(--ink); image-rendering: pixelated; image-rendering: crisp-edges; }
+.bg-btns { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+.bg-btns button { font-family: inherit; font-size: 14px; padding: 6px 12px; background: #ffd98a; border: 3px solid var(--ink); cursor: pointer; }
 </style>
 </head>
 <body>
@@ -44,22 +48,30 @@ h1 { font-size: 26px; font-weight: normal; margin: 0 0 4px; }
   <span class="lbl px">2. 신화 유닛 5종</span>
   <div id="mythics" class="grid"></div>
 
-  <span class="lbl px">3. 몬스터</span>
-  <div id="monsters" class="grid"></div>
+  <span class="lbl px">3. 몬스터 (장별 16종)</span>
+  <p class="note">10웨이브마다 장이 바뀌면 그림만 바뀐다. 능력치는 종류(일반/빠른/방어형/엘리트)별로 같다. 보스 졸개 = 그 장의 일반 몬스터</p>
+  <div id="monsters"></div>
 
   <span class="lbl px">4. 보스 4종</span>
   <div id="bosses" class="grid"></div>
 
-  <span class="lbl px">5. 증강 카드</span>
+  <span class="lbl px">5. 장별 배경</span>
+  <p class="note">아래 버튼을 누르면 게임과 같은 장 전환 연출이 나온다 (소리 포함)</p>
+  <div id="backgrounds" class="bg-grid"></div>
+  <div class="bg-btns" id="chapterBtns"></div>
+  <canvas id="chapterDemo"></canvas>
+
+  <span class="lbl px">6. 증강 카드</span>
   <div id="augments"></div>
 
-  <span class="lbl px">6. 이펙트 시연</span>
-  <p class="note">게임 판정은 돌리지 않고, 가짜 위치와 타이머로 이펙트만 반복한다 (허수아비 = 일반 몬스터 그림)</p>
+  <span class="lbl px">7. 이펙트 시연</span>
+  <p class="note">게임 판정은 돌리지 않고, 가짜 위치와 타이머로 이펙트만 반복한다 (허수아비·졸개 = 1장 일반 몬스터 고블린 졸병 그림)</p>
   <div id="fx" class="fx-grid"></div>
 </div>
 
 <script src="../js/balance.js"></script>
 <script src="../js/sprites.js"></script>
+<script src="../js/sound.js"></script>
 <script src="../js/draw.js"></script>
 <script>
 // =============================================
@@ -77,6 +89,7 @@ let selectedUnit = null;
 const ZOOM = 2; // 그림 확대 배수 (CSS로 키움, 픽셀이 흐려지지 않게)
 
 Sprites.preload("../assets/");
+monsterScatterOn = false; // 이펙트 시연은 정해진 위치에 그림
 
 // ---------- game.js 대신 쓰는 간단한 함수 (판정 없음, 그리기에 필요한 값만) ----------
 
@@ -185,18 +198,19 @@ function unitBox(unit) {
 }
 
 // 몬스터/보스 그림 칸 (게임과 같은 Sprites.drawMonster)
-function monsterBox(type, lines) {
+// chapter: 일반 몬스터는 장 번호 (장마다 그림과 이름이 다름)
+function monsterBox(type, lines, chapter = 1) {
   const box = el("div", "box px");
   const boss = isBoss({ type });
-  const { c, g } = makeCanvas(boss ? 110 : 84, boss ? 96 : 64);
+  const { c, g } = makeCanvas(boss ? 110 : 96, boss ? 96 : 80);
   const m = { type, progress: Math.random() * 3 };
   portraits.push((now) => {
     g.clearRect(0, 0, c.width, c.height);
-    Sprites.drawMonster(g, m, c.width / 2, c.height - (boss ? 26 : 16), now, "", true);
+    Sprites.drawMonster(g, m, c.width / 2, c.height - (boss ? 26 : 16), now, "", true, chapter);
   });
   box.appendChild(c);
   const data = BALANCE.bosses[type] || BALANCE.monsters[type];
-  box.appendChild(el("div", "name", data.name));
+  box.appendChild(el("div", "name", boss ? data.name : getChapterData(chapter).monsters[type].name));
   for (const [cls, text] of lines) box.appendChild(el("div", cls, text));
   return box;
 }
@@ -212,12 +226,18 @@ for (const type of Object.keys(BALANCE.units)) {
 // 2. 신화 5종
 for (const type of Object.keys(BALANCE.mythicUnits)) document.getElementById("mythics").appendChild(unitBox(makeUnit(type, "mythic")));
 
-// 3. 몬스터
-for (const [type, d] of Object.entries(BALANCE.monsters)) {
-  document.getElementById("monsters").appendChild(monsterBox(type, [
-    ["stat", "체력 ×" + d.hpMul + " · 이동속도 " + d.speed + "칸/초"],
-    ["stat", "출구 도달 시 생명력 -" + d.lifeDamage],
-  ]));
+// 3. 몬스터 (장별 4종 × 4장)
+for (const ch of CHAPTERS) {
+  const row = el("div", "unit-row");
+  row.appendChild(el("div", "row-title px", ch.id + "장 " + ch.name));
+  for (const [type, d] of Object.entries(BALANCE.monsters)) {
+    row.appendChild(monsterBox(type, [
+      ["grade", d.name + (type === BALANCE.boss.minionType ? " · 보스 졸개" : "")],
+      ["stat", "체력 ×" + d.hpMul + " · 이동속도 " + d.speed + "칸/초"],
+      ["stat", "출구 도달 시 생명력 -" + d.lifeDamage],
+    ], ch.id));
+  }
+  document.getElementById("monsters").appendChild(row);
 }
 
 // 4. 보스
@@ -227,7 +247,60 @@ for (const [type, d] of Object.entries(BALANCE.bosses)) {
   document.getElementById("bosses").appendChild(monsterBox(type, lines));
 }
 
-// 5. 증강 (게임과 같은 makeAugmentCard)
+// 5. 장별 배경 + 장 전환 연출 (게임과 같은 draw.js 함수)
+const MAP_W = BALANCE.map.cols * TILE, MAP_H = BALANCE.map.rows * TILE;
+const mapPathTiles = (() => {
+  const tiles = new Set();
+  const path = BALANCE.map.path;
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i], b = path[i + 1];
+    let c = a.col, r = a.row;
+    tiles.add(c + "," + r);
+    while (c !== b.col || r !== b.row) {
+      c += Math.sign(b.col - a.col);
+      r += Math.sign(b.row - a.row);
+      tiles.add(c + "," + r);
+    }
+  }
+  return tiles;
+})();
+for (const ch of CHAPTERS) {
+  const wrap = el("div");
+  const c = document.createElement("canvas");
+  c.width = MAP_W;
+  c.height = MAP_H;
+  c.getContext("2d").drawImage(Sprites.getBackground(TILE, BALANCE.map.cols, BALANCE.map.rows, mapPathTiles, ch.id), 0, 0);
+  wrap.appendChild(c);
+  wrap.appendChild(el("div", "name", ch.id + "장 · " + ch.name + " (" + ch.waves + ", 보스: " + ch.boss + ")"));
+  document.getElementById("backgrounds").appendChild(wrap);
+}
+const demoCanvas = document.getElementById("chapterDemo");
+demoCanvas.width = MAP_W;
+demoCanvas.height = MAP_H;
+const demoCtx = demoCanvas.getContext("2d");
+demoCtx.imageSmoothingEnabled = false;
+const demoView = makeChapterView(1);
+for (const ch of CHAPTERS) {
+  const b = el("button", "px", ch.id + "장으로 전환");
+  b.addEventListener("click", () => {
+    Sound.unlock();
+    if (demoView.current === ch.id) snapChapterView(demoView, ch.id === 1 ? CHAPTERS.length : ch.id - 1);
+    startChapterTransition(demoView, ch.id);
+    Sound.play("chapter_" + ch.id);
+  });
+  document.getElementById("chapterBtns").appendChild(b);
+}
+function drawChapterDemo(dt) {
+  canvas = demoCanvas;
+  ctx = demoCtx;
+  updateChapterView(demoView, dt, MAP_W, MAP_H);
+  drawChapterMap(demoView, mapPathTiles);
+  Sprites.drawMapAnim(ctx, TILE, BALANCE.map.cols, performance.now());
+  drawAmbient(demoView);
+  drawChapterOverlay(demoView);
+}
+
+// 6. 증강 (게임과 같은 makeAugmentCard)
 for (const [tierKey, tier] of Object.entries(BALANCE.augments.tiers)) {
   const list = BALANCE.augments.list.filter((a) => a.tier === tierKey);
   const title = el("div", "tier-title", tier.name + " (" + list.length + "개)");
@@ -238,7 +311,7 @@ for (const [tierKey, tier] of Object.entries(BALANCE.augments.tiers)) {
 }
 
 // =============================================
-// 6. 이펙트 시연
+// 7. 이펙트 시연
 // 칸마다 가짜 game 상태(유닛, 허수아비, 투사체, 효과)와 이펙트 목록(파편, 모양, 숫자)을 따로 가진다.
 // =============================================
 
@@ -643,6 +716,8 @@ function frame(now) {
   lastTime = now;
 
   for (const draw of portraits) draw(now);
+
+  drawChapterDemo(dt);
 
   fx.clock += dt;
   for (const c of cells) {

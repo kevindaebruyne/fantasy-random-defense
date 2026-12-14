@@ -1,6 +1,6 @@
 // =============================================
 // sprites.js - 그림 (픽셀아트를 코드로 그린다)
-// 문자열 격자(글자 하나 = 픽셀 하나)로 유닛, 몬스터, 보스, 문양을 만들고
+// 문자열 격자(글자 하나 = 픽셀 하나)로 장별 배경, 유닛, 장별 몬스터, 보스, 문양을 만들고
 // 처음 한 번만 작은 Canvas에 그려 둔 뒤(캐싱) 매 프레임에는 확대 복사만 한다.
 // assets 폴더에 같은 이름의 PNG(예: assets/archer.png)가 있으면 그 그림을 쓴다.
 // =============================================
@@ -107,60 +107,80 @@ const Sprites = (() => {
   }
 
   // =============================================
-  // 배경: 밝은 풀밭, 모래색 길, 꽃과 돌, 배치 칸, 입구 동굴, 출구 성
-  // 12 x 12 "큰 픽셀"로 한 칸을 그린 뒤 4배로 확대 (한 번만 그려 둠)
+  // 배경: 장마다 색과 장식이 다르다 (길 모양, 배치 칸, 입구 동굴, 출구 성은 같음)
+  // 12 x 12 "큰 픽셀"로 한 칸을 그린 뒤 4배로 확대 (처음에 4장 모두 한 번만 그려 둠)
   // =============================================
 
   const AP = 12; // 한 칸의 큰 픽셀 수
-  let backgroundCache = null;
+  const backgroundCache = {}; // 장 번호 → 완성된 배경 Canvas
+  const lavaSpots = {};       // 장 번호 → 용암 웅덩이 [큰 픽셀 x, y, 반지름] (밝아졌다 어두워졌다)
 
-  function getBackground(T, cols, rows, pathTiles) {
-    if (backgroundCache) return backgroundCache;
+  // 장 번호의 배경 (처음 부를 때 4장 모두 만들어 둔다)
+  function getBackground(T, cols, rows, pathTiles, chapter = 1) {
+    if (!backgroundCache[chapter]) {
+      for (const ch of CHAPTERS) {
+        if (!backgroundCache[ch.id]) backgroundCache[ch.id] = buildBackground(T, cols, rows, pathTiles, ch);
+      }
+    }
+    return backgroundCache[chapter] || backgroundCache[CHAPTERS[0].id];
+  }
+
+  function getLavaSpots(chapter) {
+    return lavaSpots[chapter] || [];
+  }
+
+  function buildBackground(T, cols, rows, pathTiles, ch) {
     const W = cols * AP;
     const H = rows * AP;
     const { c: art, g } = makeCanvas(W, H);
-    const rand = seededRandom(20261124);
+    const rand = seededRandom(20261124 + ch.id * 7919);
+    const bg = ch.bg;
     const isPath = (c, r) => pathTiles.has(c + "," + r);
     const slotSet = new Set(BALANCE.map.slots.map((s) => s.col + "," + s.row));
     const exitRow = BALANCE.map.path[BALANCE.map.path.length - 1].row;
     const entryRow = BALANCE.map.path[0].row;
-    // 성과 동굴이 차지하는 칸 (꽃, 덤불을 놓지 않음)
+    // 성과 동굴이 차지하는 칸 (장식을 놓지 않음)
     const reserved = (c, r) => (c === cols - 1 && Math.abs(r - exitRow) <= 1) || (c === 0 && Math.abs(r - entryRow) <= 1);
+    lavaSpots[ch.id] = [];
 
-    // 풀밭
-    g.fillStyle = "#8fd866";
+    // 바탕 + 점
+    g.fillStyle = bg.base;
     g.fillRect(0, 0, W, H);
     for (let i = 0; i < W * H * 0.18; i++) {
-      g.fillStyle = rand() < 0.5 ? "#7cc657" : "#a2e27a";
+      g.fillStyle = rand() < 0.5 ? bg.dot1 : bg.dot2;
       g.fillRect(Math.floor(rand() * W), Math.floor(rand() * H), 1, 1);
     }
-    // 풀잎 (2픽셀 세로)
-    for (let i = 0; i < W * H * 0.02; i++) {
-      const x = Math.floor(rand() * W);
-      const y = Math.floor(rand() * H);
-      g.fillStyle = "#6fb84e";
-      g.fillRect(x, y, 1, 2);
-      g.fillStyle = "#b6ec8c";
-      g.fillRect(x + 1, y + 1, 1, 1);
+    // 1장: 풀잎 (2픽셀 세로)
+    if (ch.id === 1) {
+      for (let i = 0; i < W * H * 0.02; i++) {
+        const x = Math.floor(rand() * W);
+        const y = Math.floor(rand() * H);
+        g.fillStyle = "#6fb84e";
+        g.fillRect(x, y, 1, 2);
+        g.fillStyle = "#b6ec8c";
+        g.fillRect(x + 1, y + 1, 1, 1);
+      }
     }
 
-    // 모래색 길 (풀밭과 닿는 쪽은 진한 테두리)
+    // 길 (바탕과 닿는 쪽은 진한 테두리)
     for (const key of pathTiles) {
       const [c, r] = key.split(",").map(Number);
       if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
       const x0 = c * AP;
       const y0 = r * AP;
-      g.fillStyle = "#f0d49a";
+      g.fillStyle = bg.path;
       g.fillRect(x0, y0, AP, AP);
       for (let i = 0; i < 14; i++) {
-        g.fillStyle = rand() < 0.6 ? "#e2be7c" : "#f8e3b4";
+        g.fillStyle = rand() < 0.6 ? bg.pathDot1 : bg.pathDot2;
         g.fillRect(x0 + Math.floor(rand() * AP), y0 + Math.floor(rand() * AP), rand() < 0.3 ? 2 : 1, 1);
       }
-      g.fillStyle = "#c99a55";
-      if (!isPath(c, r - 1)) g.fillRect(x0, y0, AP, 1);
-      if (!isPath(c, r + 1)) g.fillRect(x0, y0 + AP - 1, AP, 1);
-      if (!isPath(c - 1, r)) g.fillRect(x0, y0, 1, AP);
-      if (!isPath(c + 1, r)) g.fillRect(x0 + AP - 1, y0, 1, AP);
+      g.fillStyle = bg.pathEdge;
+      const edges = [];
+      if (!isPath(c, r - 1)) edges.push([x0, y0, AP, 1]);
+      if (!isPath(c, r + 1)) edges.push([x0, y0 + AP - 1, AP, 1]);
+      if (!isPath(c - 1, r)) edges.push([x0, y0, 1, AP]);
+      if (!isPath(c + 1, r)) edges.push([x0 + AP - 1, y0, 1, AP]);
+      for (const e of edges) g.fillRect(...e);
       // 안쪽 모서리 점
       if (!isPath(c - 1, r - 1)) g.fillRect(x0, y0, 1, 1);
       if (!isPath(c + 1, r - 1)) g.fillRect(x0 + AP - 1, y0, 1, 1);
@@ -170,79 +190,165 @@ const Sprites = (() => {
       if (rand() < 0.5) {
         const sx = x0 + 2 + Math.floor(rand() * (AP - 5));
         const sy = y0 + 2 + Math.floor(rand() * (AP - 5));
-        g.fillStyle = "#d8c8a8";
+        g.fillStyle = bg.pathDot2;
         g.fillRect(sx, sy, 2, 1);
-        g.fillStyle = "#b09a74";
+        g.fillStyle = bg.pathDot1;
         g.fillRect(sx, sy + 1, 2, 1);
+      }
+      // 2장: 길 테두리에 흰 눈 / 4장: 길 테두리에 용암 금
+      for (const [ex, ey, ew, eh] of edges) {
+        const horizontal = ew > eh;
+        for (let i = 0; i < AP; i++) {
+          const px = horizontal ? ex + i : ex;
+          const py = horizontal ? ey : ey + i;
+          if (ch.id === 2 && rand() < 0.55) {
+            g.fillStyle = "#ffffff";
+            g.fillRect(px, py, 1, 1);
+          } else if (ch.id === 4 && rand() < 0.18) {
+            g.fillStyle = rand() < 0.6 ? "#ff8c2a" : "#ffe066";
+            g.fillRect(px, py, 1, 1);
+          }
+        }
       }
     }
 
-    // 풀밭 칸: 꽃, 돌, 덤불
-    const FLOWERS = ["#ffffff", "#ffe066", "#ff9ac1", "#b8a6ff"];
+    // 바탕 칸: 장마다 다른 장식 (길, 배치 칸, 동굴, 성 칸은 피함, 장식은 칸 안에만 그림)
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         if (isPath(c, r) || slotSet.has(c + "," + r) || reserved(c, r)) continue;
-        const x0 = c * AP;
-        const y0 = r * AP;
-        const roll = rand();
-        if (roll < 0.12) {
-          drawBush(g, x0 + 2 + Math.floor(rand() * 3), y0 + 3 + Math.floor(rand() * 3));
-          continue;
-        }
-        // 꽃 0~2송이 (가운데 점 + 꽃잎 4개)
-        const n = rand() < 0.55 ? 1 + Math.floor(rand() * 2) : 0;
-        for (let i = 0; i < n; i++) {
-          const fx = x0 + 2 + Math.floor(rand() * (AP - 4));
-          const fy = y0 + 2 + Math.floor(rand() * (AP - 4));
-          if (rand() < 0.5) {
-            g.fillStyle = FLOWERS[Math.floor(rand() * FLOWERS.length)];
-            g.fillRect(fx, fy, 1, 1);
-          } else {
-            g.fillStyle = FLOWERS[Math.floor(rand() * FLOWERS.length)];
-            g.fillRect(fx - 1, fy, 1, 1);
-            g.fillRect(fx + 1, fy, 1, 1);
-            g.fillRect(fx, fy - 1, 1, 1);
-            g.fillRect(fx, fy + 1, 1, 1);
-            g.fillStyle = "#ffb347";
-            g.fillRect(fx, fy, 1, 1);
-          }
-        }
-        // 작은 돌
-        if (rand() < 0.22) {
-          const sx = x0 + 1 + Math.floor(rand() * (AP - 4));
-          const sy = y0 + 1 + Math.floor(rand() * (AP - 3));
-          g.fillStyle = "#c8c2b4";
-          g.fillRect(sx, sy, 3, 1);
-          g.fillStyle = "#9a9284";
-          g.fillRect(sx, sy + 1, 3, 1);
-          g.fillStyle = "#ffffff";
-          g.fillRect(sx, sy, 1, 1);
-        }
+        decorateTile(g, ch, c * AP, r * AP, rand);
       }
     }
 
     // 배치 칸: 나무 테두리 + 밝은 돌판
-    for (const s of BALANCE.map.slots) drawSlotPad(g, s.col * AP, s.row * AP);
+    for (const s of BALANCE.map.slots) drawSlotPad(g, s.col * AP, s.row * AP, bg.dot1);
 
-    drawCave(g, 0, entryRow * AP);
-    drawCastle(g, (cols - 1) * AP, exitRow * AP);
+    drawCave(g, 0, entryRow * AP, bg.pathEdge);
+    drawCastle(g, (cols - 1) * AP, exitRow * AP, bg.path);
 
     // 4배 확대해서 최종 배경으로
     const { c: canvas, g: big } = makeCanvas(cols * T, rows * T);
     big.drawImage(art, 0, 0, cols * T, rows * T);
-    backgroundCache = canvas;
     return canvas;
   }
 
-  // 덤불 (7 x 5)
-  function drawBush(g, x, y) {
-    const BUSH = ["..kkk..", ".kGGGk.", "kGgGGGk", "kGGGgGk", ".kkkkk."];
-    drawGrid(g, BUSH, { k: "#3f7a2c", G: "#5aa83e", g: "#8fd866" }, x, y, 1);
+  // 작은 점들 (꽃, 눈송이, 불씨 자국 등)
+  function drawSpecks(g, ch, x0, y0, rand, n) {
+    for (let i = 0; i < n; i++) {
+      const fx = x0 + 2 + Math.floor(rand() * (AP - 4));
+      const fy = y0 + 2 + Math.floor(rand() * (AP - 4));
+      const col = ch.bg.specks[Math.floor(rand() * ch.bg.specks.length)];
+      g.fillStyle = col;
+      if (ch.id === 1 && rand() < 0.5) {
+        // 꽃 (가운데 점 + 꽃잎 4개)
+        g.fillRect(fx - 1, fy, 1, 1);
+        g.fillRect(fx + 1, fy, 1, 1);
+        g.fillRect(fx, fy - 1, 1, 1);
+        g.fillRect(fx, fy + 1, 1, 1);
+        g.fillStyle = "#ffb347";
+      }
+      g.fillRect(fx, fy, 1, 1);
+    }
   }
 
-  // 배치 칸 받침 (12 x 12 칸 안에 10 x 10)
-  function drawSlotPad(g, x, y) {
-    g.fillStyle = "#6fb84e"; // 아래 그림자
+  // 장식 격자들 (글자 하나 = 큰 픽셀 하나)
+  const TREE = ["...kkkk...", ".kkGGggkk.", "kGGGGGggGk", "kGGGGGGgGk", "kGgGGGGGGk", "kGGGGGGGGk", ".kGGGGGGk.", "..kkTTkk..", "....TT....", "...tTTt..."];
+  const BERRY_BUSH = ["..kkk..", ".kGGGk.", "kGrGGrk", "kGGrGGk", ".kkkkk."];
+  const PINE = ["....k....", "...kWk...", "..kWWWk..", "..kPPPk..", ".kWWWWWk.", ".kPPpPPk.", "kWWWWWWWk", "kPPPpPPPk", "kkkkkkkkk", "....T....", "....T...."];
+  const TOMB = ["..kkk..", ".kSSSk.", "kSSkSSk", "kSkkkSk", "kSSkSSk", "kSSkSSk", "kSSSSSk", "kkkkkkk"];
+  const CROSS = ["..kkk..", "..kSk..", "kkkSkkk", "kSSSSSk", "kkkSkkk", "..kSk..", "..kSk..", ".kkkkk."];
+  const DEAD_TREE = ["k...k..k.", ".k..k.k..", "..k.kk...", "k..kk..kk", ".kkkk.k..", "...kkk...", "...kk....", "...kk....", "..kkkk..."];
+
+  function decorateTile(g, ch, x0, y0, rand) {
+    const roll = rand();
+    const ox = (w) => x0 + Math.floor(rand() * (AP - w + 1)); // 칸 안에서 가로 위치
+    const oy = (h) => y0 + Math.floor(rand() * (AP - h + 1));
+    const shadow = (x, y, w) => { g.fillStyle = "rgba(42, 29, 46, 0.18)"; g.fillRect(x, y, w, 1); };
+
+    if (ch.id === 1) {
+      if (roll < 0.08) {
+        const x = ox(10), y = y0 + 1;
+        shadow(x + 2, y + 10, 6);
+        drawGrid(g, TREE, { k: "#3f7a2c", G: "#5aa83e", g: "#8fd866", T: "#7a4a22", t: "#4a2a12" }, x, y, 1);
+        return;
+      }
+      if (roll < 0.16) {
+        drawGrid(g, BERRY_BUSH, { k: "#3f7a2c", G: "#5aa83e", r: "#e8423a" }, ox(7), oy(5), 1);
+        return;
+      }
+      drawSpecks(g, ch, x0, y0, rand, rand() < 0.55 ? 1 + Math.floor(rand() * 2) : 0);
+    } else if (ch.id === 2) {
+      if (roll < 0.1) {
+        const x = ox(9), y = y0 + 1;
+        shadow(x + 2, y + 11, 5);
+        drawGrid(g, PINE, { k: "#1e3a2e", W: "#ffffff", P: "#2f6b4a", p: "#3f8a5e", T: "#6b4a2b" }, x, y, 1);
+        return;
+      }
+      if (roll < 0.17) {
+        const cx = x0 + 4 + Math.floor(rand() * 4), cy = y0 + 5 + Math.floor(rand() * 3);
+        const rr = 2 + Math.floor(rand() * 2);
+        pixelDisc(g, cx, cy, rr + 1, "#5a8fb8");
+        pixelDisc(g, cx, cy, rr, "#9fd8ff");
+        pixelDisc(g, cx - 1, cy - 1, Math.max(1, rr - 1), "#e0f6ff");
+        g.fillStyle = "#ffffff";
+        g.fillRect(cx - 1, cy - rr, 1, 1);
+        return;
+      }
+      drawSpecks(g, ch, x0, y0, rand, rand() < 0.5 ? 1 + Math.floor(rand() * 2) : 0);
+    } else if (ch.id === 3) {
+      if (roll < 0.09) {
+        const x = ox(7), y = oy(9);
+        shadow(x, y + 8, 7);
+        drawGrid(g, rand() < 0.5 ? TOMB : CROSS, { k: "#3a2f45", S: "#a8a2b8" }, x, y, 1);
+        return;
+      }
+      if (roll < 0.14) {
+        drawGrid(g, DEAD_TREE, { k: "#3a2a35" }, ox(9), y0 + 2, 1);
+        return;
+      }
+      if (roll < 0.22) {
+        // 보라 버섯 1~3개
+        const n = 1 + Math.floor(rand() * 3);
+        for (let i = 0; i < n; i++) {
+          const x = x0 + 2 + Math.floor(rand() * (AP - 5));
+          const y = y0 + 3 + Math.floor(rand() * (AP - 6));
+          g.fillStyle = "#e8dcc8";
+          g.fillRect(x + 1, y + 2, 1, 2);
+          g.fillStyle = "#9a5bd0";
+          g.fillRect(x, y, 3, 2);
+          g.fillStyle = "#d9b8ff";
+          g.fillRect(x + 1, y, 1, 1);
+        }
+        return;
+      }
+      drawSpecks(g, ch, x0, y0, rand, rand() < 0.4 ? 1 : 0);
+    } else {
+      if (roll < 0.09) {
+        // 용암 웅덩이 (밝기는 매 프레임 바뀜: getLavaSpots)
+        const rr = 2 + Math.floor(rand() * 2);
+        const cx = x0 + rr + 1 + Math.floor(rand() * (AP - rr * 2 - 2));
+        const cy = y0 + rr + 1 + Math.floor(rand() * (AP - rr * 2 - 2));
+        pixelDisc(g, cx, cy, rr + 1, "#3a1a14");
+        pixelDisc(g, cx, cy, rr, "#ff8c2a");
+        pixelDisc(g, cx, cy, Math.max(0, rr - 1), "#ffe066");
+        lavaSpots[ch.id].push([cx, cy, rr]);
+        return;
+      }
+      if (roll < 0.18) {
+        const cx = x0 + 4 + Math.floor(rand() * 4), cy = y0 + 5 + Math.floor(rand() * 3);
+        const rr = 2 + Math.floor(rand() * 2);
+        pixelDisc(g, cx, cy, rr + 1, INK);
+        pixelDisc(g, cx, cy, rr, "#2a1a1a");
+        pixelDisc(g, cx - 1, cy - 1, Math.max(1, rr - 2), "#4a3434");
+        return;
+      }
+      drawSpecks(g, ch, x0, y0, rand, rand() < 0.45 ? 1 : 0);
+    }
+  }
+
+  // 배치 칸 받침 (12 x 12 칸 안에 10 x 10), shadowColor: 아래 그림자 색 (장마다 다름)
+  function drawSlotPad(g, x, y, shadowColor) {
+    g.fillStyle = shadowColor; // 아래 그림자
     g.fillRect(x + 2, y + 11, 9, 1);
     g.fillStyle = "#8a6f45";
     g.fillRect(x + 2, y + 1, 8, 10);
@@ -257,8 +363,8 @@ const Sprites = (() => {
     g.fillRect(x + 6, y + 8, 2, 1);
   }
 
-  // 입구 동굴: 바위 언덕 + 어두운 구멍 (왼쪽 끝)
-  function drawCave(g, x, rowY) {
+  // 입구 동굴: 바위 언덕 + 어두운 구멍 (왼쪽 끝), edgeColor: 길 테두리 색
+  function drawCave(g, x, rowY, edgeColor) {
     const cy = rowY + 6;
     const rocks = [[3, cy - 9, 5], [8, cy - 8, 3], [2, cy + 9, 5], [8, cy + 8, 3], [-1, cy, 7]];
     for (const [rx, ry, rr] of rocks) {
@@ -274,12 +380,12 @@ const Sprites = (() => {
     g.fillStyle = "#1a1020";
     g.fillRect(x, cy - 4, 4, 9);
     // 길이 동굴로 이어지게
-    g.fillStyle = "#c99a55";
+    g.fillStyle = edgeColor;
     g.fillRect(x, cy + 5, 7, 1);
   }
 
-  // 출구 성 (오른쪽 끝, 세 칸 높이)
-  function drawCastle(g, x, rowY) {
+  // 출구 성 (오른쪽 끝, 세 칸 높이), pathColor: 문 앞 길 색
+  function drawCastle(g, x, rowY, pathColor) {
     const top = rowY - AP + 1;
     const bottom = rowY + AP * 2 - 1;
     // 벽
@@ -313,7 +419,7 @@ const Sprites = (() => {
     for (let i = 1; i < 8; i += 2) g.fillRect(x + i, gy + 2, 1, 4);
     g.fillRect(x, gy + 4, 8, 1);
     // 문 앞 길
-    g.fillStyle = "#f0d49a";
+    g.fillStyle = pathColor;
     g.fillRect(x, gy + 8, 8, 3);
   }
 
@@ -548,17 +654,42 @@ const Sprites = (() => {
   }
 
   // =============================================
-  // 몬스터: 슬라임 계열 (색, 크기, 투구/왕관으로 구분)
+  // 몬스터: 장마다 다른 그림 (CHAPTERS의 monsters[종류].sprite = 아래 MONSTER_LOOKS 키)
+  // 크기(확대 배수)는 종류별로 같다: 엘리트가 가장 큼
   // =============================================
 
-  const SLIME = ["............", "....kkkk....", "..kkMMMMkk..", ".kMMmMMMMMk.", ".kMMMMMMMMk.", "kMMwkMMwkMMk", "kMMkkMMkkMMk", "kMMMMMMMMMMk", ".kMMMMMMMMk.", "..kkkkkkkk.."];
+  const MONSTER_SCALE = { normal: 3, fast: 2, tank: 3, elite: 4 };
 
-  // s: 확대 배수, extra: 격자 위에 덧그리는 사각형
+  // 격자 (글자 하나 = 픽셀 하나, k 테두리)
+  const GOB = ["............", "...kkkkkk...", "kk.kGGGGk.kk", "kGkGGGGGGkGk", ".kGGwkGwkGk.", "..kGGGGGGk..", "..kGGkkGGk..", "...kkGGkk...", "..kBBBBBBk..", ".kGkBBBBkGk.", "..kBBBBBBk..", "..kLk..kLk.."];
+  const WOLF = ["........k.k.", ".......kWkWk", "k.....kWWWWk", "kk...kWWWeWk", ".kkkkWWWWWkk", ".kWWWWWWWWk.", ".kWWWWWWWWk.", ".kWkkWkkWWk.", ".kk.kk.kkk.."];
+  const BAT = ["kk..k..k..kk", "kWk.kkkk.kWk", "kWWkBrBrkWWk", "kWWWBBBBWWWk", ".kWWkBBkWWk.", "..kk.kk.kk.."];
+  const GOLEM = ["...kkkkkk...", "..kRRRRRRk..", "..kReRReRk..", "..kRRRRRRk..", "kkkkRRRRkkkk", "kRRkRRRRkRRk", "kRRRRrRRRRRk", "kRRkRRRRkRRk", ".kkkRRrRkkk.", "...kRRRRk...", "..kRRkkRRk..", "..kkk..kkk.."];
+  const SKEL = ["...kkkkkk...", "..kSSSSSSk..", "..kSkSSkSk..", "..kSSSSSSk..", "...kSkSkk...", "....kSSk....", "..kkSkkSkk..", ".kSkSSSSkSk.", "..kkSkkSkk..", "...kSSSSk...", "..kSk..kSk..", "..kk....kk.."];
+  const YETI = ["....kkkk....", "..kkWWWWkk..", ".kWWWWWWWWk.", ".kWbebbebWk.", ".kWbbbbbbWk.", ".kWWbkkbWWk.", "kWWWWWWWWWWk", "kWkWWWWWWkWk", "kWkWWWWWWkWk", ".k.kWWWWk.k.", "...kWWkWWk..", "...kkk.kkk.."];
+
+  // rows: 격자, pal: 색, extra: 덧그림 [x, y, 폭, 높이, 색], fly: 떠서 날아감, aura: 뒤에 기운
   const MONSTER_LOOKS = {
-    normal: { s: 3, M: "#6ccf5a", m: "#c4f5b0", extra: [] },
-    fast: { s: 2, M: "#ff7a6b", m: "#ffc8c0", extra: [[1, 2, 1, 2, "k"], [10, 2, 1, 2, "k"], [0, 1, 2, 1, "k"], [10, 1, 2, 1, "k"]] },
-    tank: { s: 3, M: "#8a96a8", m: "#c3ccd8", extra: [[2, 0, 8, 3, "k"], [3, 1, 6, 2, "#5d6878"], [5, -1, 2, 2, "k"], [5, 0, 2, 1, "#5d6878"], [3, 1, 2, 1, "#8a96a8"]] },
-    elite: { s: 4, M: "#a04dff", m: "#d6b3ff", extra: [[2, -1, 8, 3, "k"], [3, 0, 6, 2, "#ffd23f"], [3, -2, 1, 2, "#ffd23f"], [6, -2, 1, 2, "#ffd23f"], [8, -2, 1, 2, "#ffd23f"], [5, 0, 1, 1, "#ff4d4d"], [1, 4, 1, 1, "#ff4d4d"]] },
+    // 1장 고블린 초원
+    goblinSoldier: { rows: GOB, pal: { G: "#7fbf3a", w: "#fff", B: "#8a5a2b", L: "#5a3a1a" }, extra: [[11, 5, 1, 4, "#d0d8e0"], [11, 9, 1, 1, "#6b4a2b"]] },
+    wildWolf: { rows: WOLF, pal: { W: "#a08a70", e: "#ffd23f" } },
+    goblinShield: { rows: GOB, pal: { G: "#6aa832", w: "#fff", B: "#5a6a7a", L: "#3a3a3a" }, extra: [[3, 0, 6, 2, "#8a96a8"], [5, -1, 2, 1, "#8a96a8"], [-1, 7, 4, 4, "#8a5a2b"], [0, 8, 2, 2, "#c9a227"]] },
+    ogre: { rows: GOB, pal: { G: "#a3a84e", w: "#ffe066", B: "#6b4a2b", L: "#3a2a1a" }, extra: [[11, 4, 2, 7, "#7a4a22"], [10, 2, 4, 3, "#5a3a1a"]] },
+    // 2장 얼어붙은 설원
+    yetiCub: { rows: YETI, pal: { W: "#ffffff", b: "#7fb8e6", e: "#2a1d2e" } },
+    frostWolf: { rows: WOLF, pal: { W: "#e0f0ff", e: "#2f8fd8" } },
+    iceGolem: { rows: GOLEM, pal: { R: "#9fd8ff", r: "#ffffff", e: "#2f6fd8" } },
+    yetiChief: { rows: YETI, pal: { W: "#f4faff", b: "#4a7fb0", e: "#ff4d4d" }, extra: [[11, 2, 2, 8, "#9fd8ff"], [11, 2, 1, 8, "#e0f6ff"]] },
+    // 3장 저주받은 묘지
+    skeleton: { rows: SKEL, pal: { S: "#efe8d8" }, extra: [[11, 1, 1, 10, "#8b5a2b"], [11, 0, 1, 1, "#d0d8e0"]] },
+    vampireBat: { rows: BAT, pal: { W: "#5b3f8f", B: "#3e2a66", r: "#5dff8a" }, fly: true },
+    skeletonKnight: { rows: SKEL, pal: { S: "#d8d0c0" }, extra: [[2, 0, 8, 2, "#6b6b7a"], [5, -1, 2, 1, "#ff4d4d"], [-1, 6, 4, 5, "#5b3f8f"], [0, 7, 2, 3, "#c9a227"], [11, 4, 1, 6, "#d0d8e0"]] },
+    wraithLord: { rows: SKEL, pal: { S: "#d9c9ff" }, extra: [[3, -1, 6, 1, "#c9a227"], [3, -2, 1, 1, "#c9a227"], [6, -2, 1, 1, "#c9a227"], [8, -2, 1, 1, "#c9a227"]], aura: "rgba(93, 255, 138, 0.2)" },
+    // 4장 불타는 화산
+    fireImp: { rows: GOB, pal: { G: "#e8553a", w: "#ffe066", B: "#5a1a14", L: "#2a1010" }, extra: [[3, 0, 1, 1, "#f2e6c9"], [8, 0, 1, 1, "#f2e6c9"], [2, -1, 1, 1, "#f2e6c9"], [9, -1, 1, 1, "#f2e6c9"]] },
+    flameBat: { rows: BAT, pal: { W: "#ff7a3a", B: "#7a1f1a", r: "#ffe066" }, fly: true },
+    lavaGolem: { rows: GOLEM, pal: { R: "#4a3434", r: "#ff8c2a", e: "#ffe066" } },
+    wyvernling: { rows: BAT, pal: { W: "#d6433a", B: "#7a1f1a", r: "#ffe066" }, fly: true },
   };
 
   // 보스 4종 (16 x 16, 참고 파일의 그림)
@@ -569,47 +700,77 @@ const Sprites = (() => {
     dragon: { s: 4, rows: ["...k........k...", "...kHk....kHk...", "....kHkkkkHk....", "kk..kRRRRRRk..kk", "kWk.kRyRRyRk.kWk", "kWWkkRRRRRRkkWWk", "kWWWkRrRRrRkWWWk", "kWWWWkRRRRkWWWWk", ".kWWkRRRRRRkWWk.", "..kkRRbbbbRRkk..", "...kRRbbbbRRk...", "...kRRbbbbRRk...", "..kRRRRbbRRRRk..", "..kRkRRRRRRkRk..", "..kkk.kRRk.kkk..", ".......kk......."], pal: { H: "#f2e6c9", R: "#d6433a", y: "#ffe066", r: "#7a1f1a", W: "#ff9a6b", b: "#ffd39a" } },
   };
 
-  // 몬스터 그림 캐시 (종류 + 상태별). 격자 둘레에 여유 4칸
+  // 몬스터 그림 키: 보스는 종류 그대로, 일반 몬스터는 장 + 종류로 정한다
+  function getMonsterLookKey(type, chapter = 1) {
+    if (BOSS_LOOKS[type]) return type;
+    const ch = CHAPTERS.find((c) => c.id === chapter) || CHAPTERS[0];
+    const entry = ch.monsters[type] || ch.monsters.normal;
+    return entry.sprite;
+  }
+
+  // 그 그림의 대표 색 (처치 파편 색)
+  function getMonsterColor(type, chapter = 1) {
+    const look = BOSS_LOOKS[type] || MONSTER_LOOKS[getMonsterLookKey(type, chapter)];
+    const pal = look.pal;
+    return pal.G || pal.W || pal.R || pal.S || pal.I || pal.P || Object.values(pal)[0];
+  }
+
+  // 몬스터 그림 캐시 (그림 키 + 상태별). 격자 둘레에 여유 4칸
   const PAD = 4;
   const monsterCache = {};
-  function getMonsterSprite(type, state) {
-    const key = type + "|" + (state || "");
-    if (monsterCache[key]) return monsterCache[key];
-    const boss = BOSS_LOOKS[type];
-    const look = boss || MONSTER_LOOKS[type] || MONSTER_LOOKS.normal;
-    const rows = boss ? boss.rows : SLIME;
-    const pal = boss ? Object.assign({ k: INK }, boss.pal) : { k: INK, M: look.M, m: look.m, w: "#ffffff" };
+  function getMonsterSprite(key, state) {
+    const cacheKey = key + "|" + (state || "");
+    if (monsterCache[cacheKey]) return monsterCache[cacheKey];
+    const look = BOSS_LOOKS[key] || MONSTER_LOOKS[key];
+    const rows = look.rows;
+    const pal = Object.assign({ k: INK }, look.pal);
     const { c, g } = makeCanvas(rows[0].length + PAD * 2, rows.length + PAD * 2);
     drawGrid(g, rows, tintPalette(pal, state), PAD, PAD, 1);
     if (look.extra) drawRects(g, tintRects(look.extra, state), PAD, PAD, 1);
-    monsterCache[key] = c;
+    monsterCache[cacheKey] = c;
     return c;
   }
 
   function getMonsterScale(type) {
-    return (BOSS_LOOKS[type] || MONSTER_LOOKS[type] || MONSTER_LOOKS.normal).s;
+    return BOSS_LOOKS[type] ? BOSS_LOOKS[type].s : MONSTER_SCALE[type] || MONSTER_SCALE.normal;
   }
 
   // 몬스터 그리기. 반환: 머리 위 y (체력바 위치)
-  // state: "" / "flash" / "slow" / "stop" / "rage"
-  function drawMonster(g, m, x, y, now, state, moving) {
+  // state: "" / "flash" / "slow" / "stop" / "rage", chapter: 몬스터가 나온 웨이브의 장
+  function drawMonster(g, m, x, y, now, state, moving, chapter = 1) {
     const boss = BOSS_LOOKS[m.type];
+    const key = getMonsterLookKey(m.type, chapter);
+    const look = boss || MONSTER_LOOKS[key];
     const s = getMonsterScale(m.type);
-    const rows = boss ? boss.rows : SLIME;
+    const rows = look.rows;
     const w = rows[0].length * s;
     const h = rows.length * s;
     const phase = m.progress * 2.3;
-    // 통통 튀기 (멈춘 몬스터는 제자리)
-    const hop = moving ? Math.abs(Math.sin(now / 130 + phase)) * (boss ? 2 : m.type === "fast" ? 6 : 5) : 0;
-    const squash = moving && hop < 1 && !boss ? s : 0; // 땅에 닿을 때 살짝 납작
+    // 걸을 때 통통 튀기 (멈춘 몬스터는 제자리), 나는 몬스터는 떠서 위아래로 흔들림
+    let hop = 0;
+    if (look.fly) hop = 10 + (moving ? Math.sin(now / 140 + phase) * 3 : 0);
+    else if (moving) hop = Math.abs(Math.sin(now / 130 + phase)) * (boss ? 2 : 3);
     const feetY = y + (boss ? 16 : 9);
 
-    // 그림자
+    // 그림자 (땅에 그대로)
     g.fillStyle = "rgba(42, 29, 46, 0.2)";
-    g.fillRect(Math.round(x - w / 2 + s * 2), Math.round(feetY - s * 0.5), w - s * 4, Math.max(3, s));
+    const shadowW = look.fly ? w * 0.6 : w - s * 4;
+    g.fillRect(Math.round(x - shadowW / 2), Math.round(feetY - s * 0.5), Math.round(shadowW), Math.max(3, s));
 
     const left = Math.round(x - w / 2);
     const top = Math.round(feetY - h - hop);
+
+    // 망령 군주: 뒤에 반투명 기운
+    if (look.aura && state !== "stop") {
+      g.fillStyle = look.aura;
+      const r = 8;
+      const cx = left + w / 2;
+      const cy = top + h / 2;
+      for (let dy = -r; dy <= r; dy++) {
+        const half = Math.floor(Math.sqrt(r * r - dy * dy) + 0.3);
+        g.fillRect(Math.round(cx - half * s), Math.round(cy + dy * s), (half * 2 + 1) * s, s);
+      }
+    }
 
     // 드래곤 날개 (퍼덕임)
     if (m.type === "dragon") {
@@ -618,12 +779,12 @@ const Sprites = (() => {
       drawRects(g, [[-4, 5 + up, 4, 8, "k"], [-3, 6 + up, 3, 6, wingCol], [16, 5 + up, 4, 8, "k"], [16, 6 + up, 3, 6, wingCol]], left, top, s);
     }
 
-    const img = images[m.type];
+    const img = images[key];
     if (img) {
       drawImageAt(g, img, x, feetY - hop, h);
     } else {
-      const sprite = getMonsterSprite(m.type, state);
-      g.drawImage(sprite, left - PAD * s, top - PAD * s + squash, sprite.width * s, sprite.height * s - squash);
+      const sprite = getMonsterSprite(key, state);
+      g.drawImage(sprite, left - PAD * s, top - PAD * s, sprite.width * s, sprite.height * s);
     }
 
     // 보스 장식 (매 프레임 움직임)
@@ -645,11 +806,11 @@ const Sprites = (() => {
         g.fillRect(Math.round(x + Math.sin(i * 2.7) * w * 0.6), Math.round(top + p * h), s, s);
       }
       g.globalAlpha = 1;
-    } else if (m.type === "fast" && moving) {
-      // 빠른 몬스터: 뒤에 속도선
+    } else if (m.type === "fast" && moving && !look.fly) {
+      // 빠른 몬스터(늑대): 뒤에 속도선
       g.fillStyle = "rgba(255, 255, 255, 0.7)";
-      g.fillRect(Math.round(left - 6 * s), top + 5 * s, 4 * s, s);
-      g.fillRect(Math.round(left - 4 * s), top + 7 * s, 3 * s, s);
+      g.fillRect(Math.round(left - 4 * s), top + 5 * s, 3 * s, s);
+      g.fillRect(Math.round(left - 3 * s), top + 7 * s, 2 * s, s);
     }
     return top - (boss ? 2 : 1) * s;
   }
@@ -661,7 +822,7 @@ const Sprites = (() => {
     loadImages(keys, base);
     for (const type of Object.keys(UNIT_LOOKS)) for (const grade of ["common", "rare", "epic", "legendary"]) getUnitSprite(type, grade);
     for (const type of Object.keys(MYTHIC_LOOKS)) getUnitSprite(type, "mythic");
-    for (const type of [...Object.keys(MONSTER_LOOKS), ...Object.keys(BOSS_LOOKS)]) getMonsterSprite(type, "");
+    for (const key of [...Object.keys(MONSTER_LOOKS), ...Object.keys(BOSS_LOOKS)]) getMonsterSprite(key, "");
   }
 
   // ---------- 픽셀 문양 (12x12 문자열 격자, 증강 30종 + 화면 아이콘) ----------
@@ -754,7 +915,7 @@ const Sprites = (() => {
   }
 
   return {
-    getBackground, drawMapAnim, drawSlotHighlight, drawUnit, drawMonster, getMonsterScale, preload,
+    getBackground, getLavaSpots, drawMapAnim, drawSlotHighlight, drawUnit, drawMonster, getMonsterScale, getMonsterLookKey, getMonsterColor, preload,
     drawGrid, drawRects, pixelDisc, paintIcon, makeIcon,
   };
 })();

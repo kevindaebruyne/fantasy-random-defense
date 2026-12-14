@@ -194,6 +194,18 @@ const Sound = (() => {
     error: () => tone(180, 0.15, { type: "square", vol: 0.08 }),
   };
 
+  // 장 전환: 잡음을 대역 필터로 낮은 소리 → 높은 소리로 올리는 "휙" + 그 장의 짧은 음들 (chapter_1 ~ chapter_4)
+  if (typeof CHAPTERS !== "undefined" && typeof BALANCE !== "undefined") {
+    const cfg = BALANCE.effects.chapter;
+    for (const ch of CHAPTERS) {
+      SOUNDS["chapter_" + ch.id] = () => {
+        noise(cfg.whooshTime, { vol: 0.35, filter: "bandpass", freq: cfg.whooshFrom, slideTo: cfg.whooshTo, q: 1.5 });
+        const s = ch.sound;
+        return arpeggio(s.notes, cfg.noteGap, { type: s.type, vol: s.vol, dur: 0.28, delay: cfg.noteStart });
+      };
+    }
+  }
+
   // 소리 재생 (이름이 없거나 소리를 낼 수 없으면 조용히 무시)
   function play(name) {
     if (muted || !SOUNDS[name]) return;

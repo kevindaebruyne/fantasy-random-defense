@@ -83,11 +83,43 @@ function getDragTarget() {
 
 // ---------- 그리기 ----------
 
-// 배경: 한 번 그려 둔 픽셀 배경을 복사 + 동굴 눈/성 깃발만 매 프레임
+// ---------- 장(챕터): 10웨이브마다 배경과 몬스터 그림이 바뀜 (보이기만 함) ----------
+
+const chapterView = makeChapterView(1); // 그리기는 draw.js의 장 연출 함수
+let chapterSnap = true; // true면 다음 장 변화는 연출 없이 바로 (새 게임, 개발자 웨이브 이동)
+let chapterLast = 0;
+
+// 지금 보여야 하는 장: 웨이브 중이면 그 웨이브, 준비 시간이면 다음 웨이브의 장
+// 증강 선택 창이 열려 있으면 닫힐 때까지 그대로
+function getTargetChapter() {
+  if (game.augmentChoice) return chapterView.current;
+  const wave = game.waveActive ? game.wave : Math.min(game.wave + 1, BALANCE.wave.totalWaves);
+  return getChapter(wave);
+}
+
+// 매 프레임: 장이 바뀌었으면 전환 연출 시작 (다음 장으로 넘어갈 때만), 시간 진행 (일시정지면 멈춤)
+function updateChapter() {
+  const now = performance.now();
+  const rdt = chapterLast ? Math.min(0.05, (now - chapterLast) / 1000) : 0;
+  chapterLast = now;
+  const target = getTargetChapter();
+  if (target !== chapterView.current) {
+    if (chapterSnap || target !== chapterView.current + 1) {
+      snapChapterView(chapterView, target);
+    } else {
+      startChapterTransition(chapterView, target);
+      Sound.play("chapter_" + target);
+    }
+  }
+  chapterSnap = false;
+  updateChapterView(chapterView, uiState.paused ? 0 : rdt, canvas.width, canvas.height);
+}
+
+// 배경: 장별로 한 번 그려 둔 픽셀 배경을 복사 + 동굴 눈/성 깃발만 매 프레임
 function drawMap() {
-  const { cols, rows } = BALANCE.map;
-  ctx.drawImage(Sprites.getBackground(TILE, cols, rows, pathTiles), 0, 0);
-  Sprites.drawMapAnim(ctx, TILE, cols, performance.now());
+  updateChapter();
+  drawChapterMap(chapterView, pathTiles);
+  Sprites.drawMapAnim(ctx, TILE, BALANCE.map.cols, performance.now());
 }
 
 // 드래그 결과별 칸 테두리 색: 이동 초록, 합성 노랑, 불가 빨강
@@ -429,12 +461,14 @@ function render() {
   drawFires();
   drawMonsters();
   drawProjectiles();
+  drawAmbient(chapterView);
   drawEffects();
   drawFx(fxDt);
   drawTimeStopTint();
   drawBossBar();
   drawMythicBanner();
   drawBossWarning();
+  drawChapterOverlay(chapterView);
   drawDraggedUnit();
   flushTooltip();
   updateHud();
@@ -837,6 +871,7 @@ function setupDevPanel() {
   waveInput.max = BALANCE.wave.totalWaves;
   $("devJumpWave").addEventListener("click", () => {
     if (debugJumpToWave(Number(waveInput.value))) {
+      chapterSnap = true;
       showMessage("다음 웨이브: " + (game.wave + 1) + " (\"다음 웨이브\" 버튼으로 시작)", "#a8acc4");
     } else {
       showMessage("1~" + BALANCE.wave.totalWaves + " 사이 숫자를 넣으세요");
@@ -946,6 +981,7 @@ function makeAugmentChip(aug) {
 // 처음 상태로 다시 시작 (시작 화면은 건너뛰고 바로 게임)
 function restartGame() {
   resetGame();
+  chapterSnap = true;
   drag = null;
   selectUnit(null);
   elMessage.textContent = "";
