@@ -43,6 +43,7 @@ const game = {
   bossTimer: 0,      // 보스 제한 시간 남은 초
   finalBossKilled: false, // 마지막 웨이브 보스를 잡았는지 (클리어 조건)
   shieldsUsed: 0,    // 이번 웨이브에 쓴 세라피나 보호막 수
+  maxLife: 0,        // 최대 생명력 (시작 생명력 + 단단한 성벽)
   augments: [],      // 고른 증강 id 목록
   debugInvincible: false, // 개발자 패널 무적 (다시 시작해도 유지)
   augmentChoice: null, // 증강 선택 중이면 { tier, cards: [id], rerollsLeft } (이때 게임은 멈춤)
@@ -59,6 +60,7 @@ const game = {
 // 게임을 처음 상태로 되돌린다
 function resetGame() {
   game.life = BALANCE.player.startLife;
+  game.maxLife = BALANCE.player.startLife;
   game.gold = BALANCE.gold.startGold;
   game.wave = 0;
   game.waveActive = false;
@@ -213,13 +215,22 @@ function checkWaveEnd() {
   game.boss = null;
 
   // 웨이브 클리어 골드: N웨이브가 끝나면 (N+1)웨이브 골드 (40웨이브는 다음이 없어 0)
-  // 게임 오버면 updateGame이 여기 오기 전에 멈추므로 지급되지 않는다
+  // 생명력 회복: 최대 생명력까지, 마지막 웨이브(게임 클리어)는 회복 없음
+  // 게임 오버면 updateGame이 여기 오기 전에 멈추므로 둘 다 없다
   if (game.life > 0) {
     const gold = getWaveGold(game.wave + 1);
-    if (gold > 0) {
-      game.gold += gold;
+    let heal = 0;
+    if (game.wave < BALANCE.wave.totalWaves) {
+      heal = Math.max(0, Math.min(BALANCE.player.waveClearHeal, game.maxLife - game.life));
+      game.life += heal;
+    }
+    if (gold > 0) game.gold += gold;
+    if (gold > 0 || heal > 0) {
       pushSfx("sell");
-      pushEvent("웨이브 클리어! +" + gold + "G", "#ffd76a", BALANCE.messages.waveClear);
+      let text = "웨이브 클리어!";
+      if (gold > 0) text += " +" + gold + "G";
+      if (heal > 0) text += " ♥+" + heal;
+      pushEvent(text, "#ffd76a", BALANCE.messages.waveClear);
     }
   }
 
@@ -659,7 +670,10 @@ function applyInstantAugment(aug) {
   const e = aug.effect;
   const tierColor = BALANCE.augments.tiers[aug.tier].color;
   if (e.gold) game.gold += e.gold;
-  if (e.life) game.life += e.life;
+  if (e.life) {
+    game.life += e.life;
+    game.maxLife += e.life; // 단단한 성벽: 최대 생명력도 같이 늘어남
+  }
   if (e.halveLife) game.life = Math.max(1, Math.floor(game.life / 2));
   if (e.grantUnit) {
     const r = grantRandomUnit(e.grantUnit);

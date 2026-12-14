@@ -53,7 +53,8 @@ const BALANCE = {
 
   // ---------- 플레이어 ----------
   player: {
-    startLife: 20,
+    startLife: 20,        // 시작 생명력 = 처음 최대 생명력
+    waveClearHeal: 1,     // 웨이브 클리어 시 회복하는 생명력 (최대 생명력을 넘지 않음)
   },
 
   // ---------- 골드 ----------
@@ -242,7 +243,7 @@ const BALANCE = {
     list: [
       // ----- 실버 -----
       { id: "mercenary",      tier: "silver", name: "용병 계약",        desc: "즉시 100골드",                         effect: { gold: 100 } },
-      { id: "wall",           tier: "silver", name: "단단한 성벽",      desc: "생명력 +5",                            effect: { life: 5 } },
+      { id: "wall",           tier: "silver", name: "단단한 성벽",      desc: "생명력 +5 (최대 생명력도 +5)",          effect: { life: 5 } },
       { id: "sharpArrows",    tier: "silver", name: "날카로운 화살",    desc: "궁수 공격력 +20%",                     effect: { unitDamage: { archer: 0.2 } } },
       { id: "frostBoost",     tier: "silver", name: "서리 강화",        desc: "얼음술사 둔화 효과 +10%",              effect: { slowBonus: 0.1 } },
       { id: "steelArmor",     tier: "silver", name: "강철 갑옷",        desc: "기사 기절 시간 +0.2초",                effect: { stunBonus: 0.2 } },
@@ -272,7 +273,7 @@ const BALANCE = {
       { id: "awaken",         tier: "prism",  name: "각성",             desc: "신화 유닛 공격력 +50%, 특수 능력 쿨타임 -30%", effect: { mythicDamage: 0.5, mythicCooldownMul: 0.7 } },
       { id: "alchemist",      tier: "prism",  name: "연금술사",         desc: "유닛을 팔 때 15% 확률로 같은 등급 랜덤 유닛 1명 획득", effect: { sellCopyChance: 0.15 } },
       { id: "gambler",        tier: "prism",  name: "도박사의 계약",    desc: "웨이브 골드 영구 -20, 대신 신화 확률 3배", effect: { waveGold: -20, mythicChanceMul: 3 } },
-      { id: "goldenHand",     tier: "prism",  name: "황금의 손",        desc: "웨이브 골드 2배, 대신 현재 생명력 절반", effect: { waveGoldMul: 2, halveLife: true } },
+      { id: "goldenHand",     tier: "prism",  name: "황금의 손",        desc: "웨이브 골드 2배, 대신 현재 생명력 절반 (최대 생명력은 그대로)", effect: { waveGoldMul: 2, halveLife: true } },
     ],
   },
 

@@ -658,7 +658,7 @@ function updateHud() {
   if (selectedUnit && !findSlotOfUnit(selectedUnit)) selectUnit(null);
   if (selectedUnit && getInfoKey(selectedUnit) !== shownInfoKey) renderInfoPanel();
 
-  elLife.textContent = game.life;
+  elLife.textContent = game.life + "/" + game.maxLife;
   elGold.textContent = game.gold;
   elWave.textContent = game.wave;
   elSlotsUsed.textContent = game.slots.length - getEmptySlots().length;

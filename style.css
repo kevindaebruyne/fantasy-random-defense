@@ -382,6 +382,8 @@ button.debug {
   vertical-align: middle;
 }
 
+#hud .stat[hidden] { display: none; } /* display: flex가 hidden을 덮어쓰지 않게 */
+#shieldStat.used { opacity: 0.45; }   /* 이번 웨이브에 보호를 이미 씀 */
 #shieldStat.used span { color: #9a8a76; }
 
 /* ---------- 증강 목록 (화면 옆) ---------- */
