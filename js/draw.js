@@ -1,5 +1,5 @@
 // =============================================
-// draw.js - 유닛, 몬스터, 이펙트 그리기 (게임 ui.js와 도감 docs/gallery.html이 같이 씀)
+// draw.js - 유닛, 몬스터, 이펙트 그리기 (게임 ui.js와 도감 gallery.html이 같이 씀)
 // 여기 함수들은 ctx, canvas, TILE, PX_FONT, selectedUnit 같은 이름을 부르는 쪽(ui.js 또는 도감)에서 정해 둔다.
 // game.js의 상태(game.monsters 등)와 함수(isBoss, getAbility 등)도 부르는 쪽 것을 쓴다.
 // =============================================

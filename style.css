@@ -109,6 +109,22 @@ b, strong {
   padding: 8px 12px;
 }
 
+/* ---------- 글 페이지(도감, 소개): 가운데 1240px 폭으로 위에서부터 ---------- */
+.doc-page {
+  padding: 12px 20px 16px;
+}
+
+.doc-page > header,
+.doc-page > main,
+.doc-page > footer {
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.doc-page > main {
+  padding: 16px 0 24px;
+}
+
 /* 키가 작은 화면(예: 1366x768): 머리말·꼬리말을 게임 왼쪽 빈 곳에 세워서
    게임 화면이 아래로 밀리지 않게 한다 */
 @media (max-height: 859px) and (min-width: 1340px) {

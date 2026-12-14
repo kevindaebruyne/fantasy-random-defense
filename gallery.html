@@ -2,13 +2,11 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>도감 - 판타지 랜덤 디펜스 (게임에서는 사용 안 함)</title>
+<title>도감 - 판타지 랜덤 디펜스</title>
 <!-- 증강 카드 모양을 게임과 똑같이 하려고 게임 style.css를 그대로 불러온다 -->
-<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="style.css">
 <style>
-/* 게임 style.css의 body(가운데 정렬)를 도감용으로 덮어씀 */
-body { display: block; padding: 20px; }
-.wrap { max-width: 1240px; margin: 0 auto; }
+/* 머리말·본문·꼬리말 너비는 style.css의 .doc-page에서 정함 */
 .px { clip-path: polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px)); }
 h1 { font-size: 26px; font-weight: normal; margin: 0 0 4px; }
 .sub { font-size: 13px; color: var(--ink-soft); margin: 0 0 10px; }
@@ -36,8 +34,17 @@ h1 { font-size: 26px; font-weight: normal; margin: 0 0 4px; }
 .bg-btns button { font-family: inherit; font-size: 14px; padding: 6px 12px; background: #ffd98a; border: 3px solid var(--ink); cursor: pointer; }
 </style>
 </head>
-<body>
-<div class="wrap">
+<body class="doc-page">
+<header class="site-header">
+  <a class="site-title" href="index.html">판타지 랜덤 디펜스</a>
+  <nav class="site-nav">
+    <a href="index.html">게임</a>
+    <a href="gallery.html" class="current" aria-current="page">도감</a>
+    <a href="about.html">소개</a>
+  </nav>
+</header>
+
+<main>
   <h1>판타지 랜덤 디펜스 도감</h1>
   <p class="sub">게임이 쓰는 그림 코드(sprites.js, draw.js)와 숫자(balance.js)를 그대로 불러와서 그린다. 데이터가 바뀌면 여기도 자동으로 바뀐다.</p>
 
@@ -72,12 +79,14 @@ h1 { font-size: 26px; font-weight: normal; margin: 0 0 4px; }
   <span class="lbl px">8. 이펙트 시연</span>
   <p class="note">게임 판정은 돌리지 않고, 가짜 위치와 타이머로 이펙트만 반복한다 (허수아비·졸개 = 1장 일반 몬스터 고블린 졸병 그림)</p>
   <div id="fx" class="fx-grid"></div>
-</div>
+</main>
 
-<script src="../js/balance.js"></script>
-<script src="../js/sprites.js"></script>
-<script src="../js/sound.js"></script>
-<script src="../js/draw.js"></script>
+<footer class="site-footer">© 2026 김예찬 · 웹프로그래밍 기말과제</footer>
+
+<script src="js/balance.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/draw.js"></script>
 <script>
 // =============================================
 // 도감 스크립트
@@ -93,7 +102,7 @@ let game = { monsters: [], projectiles: [], effects: [], fires: [], slots: [], a
 let selectedUnit = null;
 const ZOOM = 2; // 그림 확대 배수 (CSS로 키움, 픽셀이 흐려지지 않게)
 
-Sprites.preload("../assets/");
+Sprites.preload("assets/");
 monsterScatterOn = false; // 이펙트 시연은 정해진 위치에 그림
 autoSummonFx = false;     // 소환 연출은 소환 칸과 버튼으로만
 

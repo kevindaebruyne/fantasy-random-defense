@@ -1217,7 +1217,7 @@ const Sprites = (() => {
   }
 
   // 그림 미리 만들기 + PNG 불러오기 (게임 시작 때 한 번)
-  // base: assets 폴더 경로 (도감 docs/gallery.html은 "../assets/")
+  // base: assets 폴더 경로 (도감 gallery.html도 같은 "assets/")
   function preload(base = "assets/") {
     const keys = [...Object.keys(UNIT_LOOKS), ...Object.keys(MYTHIC_LOOKS), ...Object.keys(MONSTER_LOOKS), ...Object.keys(BOSS_LOOKS)];
     loadImages(keys, base);
