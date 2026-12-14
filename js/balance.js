@@ -96,6 +96,13 @@ const BALANCE = {
     mythic:    { name: "신화", chance: 0.5, statMul: 0,  color: "#ff2b2b", sellPrice: 600, mergeInto: null },
   },
 
+  // 초반 소환 확률(%): 진행 중인(준비 시간이면 다음) 웨이브가 earlyUntilWave 이하일 때 grades의 chance 대신 사용
+  // (초반 난이도 조정: 10웨이브 보스전이 끝날 때까지 초반 확률, 11웨이브 준비 시간부터 기본 확률)
+  earlySummon: {
+    earlyUntilWave: 10,
+    chances: { common: 78, rare: 18, epic: 3.5, legendary: 0.4, mythic: 0.1 },
+  },
+
   // ---------- 유닛 7종 (일반 등급 기준 능력치) ----------
   // damage: 공격력, attackSpeed: 초당 공격 횟수, range: 사거리(칸, Infinity = 맵 전체)
   // legendaryName: 전설 등급일 때 이름, symbol: 유닛 안에 표시할 글자

@@ -929,11 +929,24 @@ function upgradeGrade(gradeKey) {
 
 // ---------- 소환 ----------
 
+// 지금 초반 확률표를 쓰는지: 진행 중인 웨이브(준비 시간이면 다음 웨이브) 번호가 earlyUntilWave 이하
+function isEarlySummonPhase() {
+  const wave = game.waveActive ? game.wave : game.wave + 1;
+  return wave <= BALANCE.earlySummon.earlyUntilWave;
+}
+
+// 증강 적용 전 기본 확률표 {등급: %} (초반이면 초반 확률, 아니면 grades의 chance)
+function getBaseSummonChances() {
+  if (isEarlySummonPhase()) return { ...BALANCE.earlySummon.chances };
+  const chances = {};
+  for (const [key, g] of Object.entries(BALANCE.grades)) chances[key] = g.chance;
+  return chances;
+}
+
 // 지금 소환 확률표 {등급: %} - 증강으로 늘어난 만큼 일반 확률에서 뺀다
 // 순서: 운명의 주사위(값 지정) → 도박사의 계약(신화 배율) → 행운의 동전(희귀 이상 +%p, 원래 비율대로 나눔)
 function getSummonChances() {
-  const chances = {};
-  for (const [key, g] of Object.entries(BALANCE.grades)) chances[key] = g.chance;
+  const chances = getBaseSummonChances();
 
   for (const e of getAugmentEffects()) {
     if (e.setChance) Object.assign(chances, e.setChance);
@@ -1178,7 +1191,8 @@ function simulateSummons(n = BALANCE.debug.summonSimCount) {
   }
 
   const chances = getSummonChances(); // 증강이 반영된 지금 확률
-  console.log("===== 소환 확률 시뮬레이션 (" + n + "번) =====");
+  const tableName = isEarlySummonPhase() ? "초반 확률" : "기본 확률";
+  console.log("===== 소환 확률 시뮬레이션 (" + n + "번, " + tableName + ") =====");
   console.table(Object.entries(BALANCE.grades).map(([key, g]) => ({
     등급: g.name,
     횟수: gradeCount[key],

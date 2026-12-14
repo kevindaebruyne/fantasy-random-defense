@@ -861,7 +861,8 @@ function setupDevPanel() {
   $("devAugment").addEventListener("click", () => debugOpenAugment());
   $("devSimulate").addEventListener("click", () => {
     simulateSummons();
-    showMessage("콘솔(F12)에 결과를 출력했습니다", "#a8acc4");
+    const tableName = isEarlySummonPhase() ? "초반 확률" : "기본 확률";
+    showMessage("콘솔(F12)에 결과를 출력했습니다 (" + tableName + ")", "#a8acc4");
   });
 }
 setupDevPanel();
