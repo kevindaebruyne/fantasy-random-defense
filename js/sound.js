@@ -8,7 +8,7 @@ const Sound = (() => {
   // 공격 소리는 동시에 이 개수까지만 (너무 시끄럽지 않게)
   const MAX_ATTACK_VOICES = 4;
   // 같은 소리를 너무 자주 내지 않게 하는 최소 간격 (초)
-  const MIN_GAP = { attack: 0.05, kill: 0.06, hurt: 0.1 };
+  const MIN_GAP = { attack: 0.05, kill: 0.06, castleHit: 0.08 }; // castleHit: 성 피해 3종 묶음
 
   let ctx = null;        // AudioContext (처음 쓸 때 만든다: 브라우저는 클릭 이후에만 소리를 허용)
   let master = null;     // 전체 볼륨
@@ -149,9 +149,36 @@ const Sound = (() => {
     attack_mythic:    () => tone(440, 0.15, { type: "sawtooth", vol: 0.05, slideTo: 880 }),
 
     kill: () => tone(400, 0.07, { type: "square", vol: 0.04, slideTo: 150 }),
-    hurt: () => {
-      tone(110, 0.25, { type: "sawtooth", vol: 0.2, slideTo: 55 });
-      return noise(0.15, { vol: 0.15, filter: "lowpass", freq: 400 });
+    // 성 피해: 몬스터가 출구에 닿아 생명력이 줄 때 (일반 / 엘리트 / 보스)
+    castleHit_normal: () => {
+      tone(160, 0.18, { type: "sine", vol: 0.35, slideTo: 55 });
+      return noise(0.25, { vol: 0.18, filter: "lowpass", freq: 900, slideTo: 300 });
+    },
+    castleHit_elite: () => {
+      tone(150, 0.25, { type: "sine", vol: 0.38, slideTo: 45 });
+      tone(150, 0.25, { type: "sine", vol: 0.38, slideTo: 45, delay: 0.09 });
+      return noise(0.45, { vol: 0.22, filter: "lowpass", freq: 1200, slideTo: 250 });
+    },
+    castleHit_boss: () => {
+      tone(110, 0.45, { type: "sine", vol: 0.45, slideTo: 32 });
+      tone(110, 0.45, { type: "sine", vol: 0.4, slideTo: 32, delay: 0.12 });
+      noise(0.9, { vol: 0.26, filter: "lowpass", freq: 1400, slideTo: 150 });
+      // 아주 낮은 울림: 톱니파를 저역 필터로
+      const t = ctx.currentTime;
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.value = 38;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 120;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.35, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+      o.connect(lp).connect(g).connect(master);
+      o.start(t);
+      o.stop(t + 0.92);
+      return 0.9;
     },
     shield: () => arpeggio([988, 1319], 0.06, { type: "sine", vol: 0.15, dur: 0.3 }),
 
@@ -213,7 +240,7 @@ const Sound = (() => {
     if (!c || c.state !== "running") return;
 
     const isAttack = name.startsWith("attack_");
-    const groupKey = isAttack ? "attack" : name;
+    const groupKey = isAttack ? "attack" : name.startsWith("castleHit") ? "castleHit" : name;
     const gap = MIN_GAP[groupKey] || 0;
     const now = c.currentTime;
     if (gap && lastPlayed[groupKey] !== undefined && now - lastPlayed[groupKey] < gap) return;
@@ -242,6 +269,7 @@ const Sound = (() => {
   let musicTimer = null;
   let wantTrack = null;     // 지금 틀어야 하는 곡 이름 (ui.js가 알려 줌)
   let wantHold = false;     // 일시정지 중이면 true
+  let nextFade = null;      // 다음 곡 바꿈에만 쓰는 줄었다 커지는 시간 { sec, until }
   let player = null;        // 지금 곡: { key, song, bus, step, nextTime, done }
   const parsedSongs = {};
 
@@ -397,6 +425,36 @@ const Sound = (() => {
       osc("sawtooth", f / 2, t, t + dur, lp);
       osc("square", (f / 2) * 1.003, t, t + dur, lp);
     } },
+    // 장별 곡 악기 (frost: tri, sine, bell / fire: square, sawLow)
+    tri: { sustain: true, play(f, t, dur, vol, out) {
+      const d = dur * 0.95;
+      const g = gainTo(out);
+      envelope(g, t, d, vol, 0.02, 0.08);
+      osc("triangle", f, t, t + d, g);
+    } },
+    sine: { sustain: true, play(f, t, dur, vol, out) {
+      const d = dur * 0.95;
+      const g = gainTo(out);
+      envelope(g, t, d, vol, 0.03, 0.1);
+      osc("sine", f, t, t + d, g);
+    } },
+    bell: { sustain: false, play(f, t, dur, vol, out) {
+      const g = gainTo(out);
+      decay(g, t, 0.35, vol);
+      osc("sine", f, t, t + 0.35, g);
+    } },
+    square: { sustain: true, play(f, t, dur, vol, out) {
+      const d = dur * 0.9;
+      const g = gainTo(out);
+      envelope(g, t, d, vol, 0.005, 0.04);
+      osc("square", f, t, t + d, g);
+    } },
+    sawLow: { sustain: false, play(f, t, dur, vol, out) {
+      const d = dur * 0.9;
+      const g = gainTo(out);
+      envelope(g, t, d, vol, 0.005, 0.04);
+      osc("sawtooth", f, t, t + d, filter("lowpass", 900, g));
+    } },
     pulse: { sustain: false, play(f, t, dur, vol, out) {
       const d = Math.min(dur * 0.9, 0.25);
       const g = gainTo(out);
@@ -437,6 +495,8 @@ const Sound = (() => {
     s: (t, out) => hiss(t, "bandpass", 1800, 0.22, 0.12, out),
     h: (t, out) => hiss(t, "highpass", 7000, 0.07, 0.04, out),
     X: (t, out) => { bigDrum(t, out); hiss(t, "highpass", 3000, 0.16, 1, out); },
+    B: (t, out) => thump(t, 120, 45, 0.45, 0.12, out),          // fire 곡 1·3박 쿵
+    n: (t, out) => hiss(t, "highpass", 1500, 0.12, 0.09, out),  // fire 곡 2·4박 짧은 잡음
   };
 
   // ---------- 재생 순서 관리 ----------
@@ -473,7 +533,9 @@ const Sound = (() => {
   // 새 곡: 지금 곡을 줄인 뒤 처음부터
   function switchTo(key) {
     const song = getSong(key);
-    const fade = BGM().fadeTime;
+    // 장이 바뀌어 곡이 바뀔 때만 더 길게 (setNextFade로 한 번만, 1초 안에 쓰지 않으면 버림)
+    const fade = nextFade && performance.now() < nextFade.until ? nextFade.sec : BGM().fadeTime;
+    nextFade = null;
     let start = ctx.currentTime + 0.05;
     if (player && player.bus) {
       fadeOutBus(player.bus, fade);
@@ -544,6 +606,11 @@ const Sound = (() => {
     wantHold = !!hold;
   }
 
+  // 다음 곡 바꿈 한 번만 줄었다 커지는 시간을 sec초로 (장 전환)
+  function setNextFade(sec) {
+    nextFade = { sec, until: performance.now() + 1000 };
+  }
+
   function setMusicOn(on) {
     musicOn = !!on;
     try { localStorage.setItem("td-music", musicOn ? "on" : "off"); } catch (e) { /* 무시 */ }
@@ -569,6 +636,7 @@ const Sound = (() => {
     setMuted(m) { muted = !!m; applyVolume(); save(); },
     names: Object.keys(SOUNDS),
     setMusic,
+    setNextFade,
     isMusicOn: () => musicOn,
     setMusicOn,
   };

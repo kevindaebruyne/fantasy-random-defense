@@ -419,7 +419,10 @@ function monsterEscaped(m) {
   }
 
   game.life -= lifeDamage;
-  pushSfx("hurt");
+  // 성 피해 소리와 흔들림 (보이고 들리기만 함): 보스(제한 시간 직행 포함) / 엘리트 / 그 외
+  const hitKind = isBoss(m) ? "boss" : m.type === "elite" ? "elite" : "normal";
+  pushSfx("castleHit_" + hitKind);
+  emitVfx("castleHit", { kind: hitKind });
   if (isBoss(m)) {
     pushEvent(data.name + "이(가) 출구에 도달했습니다! 생명력 -" + lifeDamage, "#ff5a5a", BALANCE.messages.boss);
   }

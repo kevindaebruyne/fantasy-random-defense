@@ -61,10 +61,15 @@ h1 { font-size: 26px; font-weight: normal; margin: 0 0 4px; }
   <div class="bg-btns" id="chapterBtns"></div>
   <canvas id="chapterDemo"></canvas>
 
-  <span class="lbl px">6. 증강 카드</span>
+  <span class="lbl px">6. 출구의 성과 소리</span>
+  <p class="note">균열 단계 = 현재/최대 생명력 비율 (75% 초과 0단계, 50% 초과 1단계, 25% 초과 2단계, 그 이하 3단계)</p>
+  <div id="castles" class="grid"></div>
+  <div class="bg-btns" id="soundBtns"></div>
+
+  <span class="lbl px">7. 증강 카드</span>
   <div id="augments"></div>
 
-  <span class="lbl px">7. 이펙트 시연</span>
+  <span class="lbl px">8. 이펙트 시연</span>
   <p class="note">게임 판정은 돌리지 않고, 가짜 위치와 타이머로 이펙트만 반복한다 (허수아비·졸개 = 1장 일반 몬스터 고블린 졸병 그림)</p>
   <div id="fx" class="fx-grid"></div>
 </div>
@@ -300,7 +305,31 @@ function drawChapterDemo(dt) {
   drawChapterOverlay(demoView);
 }
 
-// 6. 증강 (게임과 같은 makeAugmentCard)
+// 6. 출구의 성 균열 0~3단계 (게임과 같은 Sprites.drawCastle) + 피해 효과음, 새 배경음악
+const CASTLE_LABELS = ["0단계 (75% 초과)", "1단계 (50% 초과)", "2단계 (25% 초과)", "3단계 (25% 이하, 연기)"];
+for (let stage = 0; stage <= 3; stage++) {
+  const box = el("div", "box px");
+  const { c, g } = makeCanvas(84, 80);
+  portraits.push((now) => {
+    g.clearRect(0, 0, c.width, c.height);
+    Sprites.drawCastle(g, 10, 72, 4, stage, Math.floor(now / 300) % 2);
+  });
+  box.appendChild(c);
+  box.appendChild(el("div", "name", CASTLE_LABELS[stage]));
+  document.getElementById("castles").appendChild(box);
+}
+function soundButton(label, onClick) {
+  const b = el("button", "px", label);
+  b.addEventListener("click", () => { Sound.unlock(); onClick(); });
+  document.getElementById("soundBtns").appendChild(b);
+}
+soundButton("성 피해: 일반", () => Sound.play("castleHit_normal"));
+soundButton("성 피해: 엘리트", () => Sound.play("castleHit_elite"));
+soundButton("성 피해: 보스", () => Sound.play("castleHit_boss"));
+for (const key of ["frost", "fire"]) soundButton("음악: " + BALANCE.BGM.songs[key].name, () => Sound.setMusic(key, false));
+soundButton("음악 멈춤", () => Sound.setMusic("frost", true));
+
+// 7. 증강 (게임과 같은 makeAugmentCard)
 for (const [tierKey, tier] of Object.entries(BALANCE.augments.tiers)) {
   const list = BALANCE.augments.list.filter((a) => a.tier === tierKey);
   const title = el("div", "tier-title", tier.name + " (" + list.length + "개)");
@@ -311,7 +340,7 @@ for (const [tierKey, tier] of Object.entries(BALANCE.augments.tiers)) {
 }
 
 // =============================================
-// 7. 이펙트 시연
+// 8. 이펙트 시연
 // 칸마다 가짜 game 상태(유닛, 허수아비, 투사체, 효과)와 이펙트 목록(파편, 모양, 숫자)을 따로 가진다.
 // =============================================
 

@@ -267,6 +267,9 @@ function handleVfx(type, d) {
     case "impact":
       onImpactFx(d.p);
       break;
+    case "castleHit":
+      onCastleHit(d.kind);
+      break;
     case "bossWarning":
       showBossWarning(d.wave, d.name);
       break;
@@ -1242,5 +1245,96 @@ function drawChapterOverlay(view) {
   ctx.strokeText(line2, W / 2, cy + 18);
   ctx.fillStyle = "#e8d5b0";
   ctx.fillText(line2, W / 2, cy + 18);
+  ctx.globalAlpha = 1;
+}
+
+// =============================================
+// 출구의 성: 생명력 비율로 금이 가고, 몬스터가 들어오면 흔들림 (보이기만 함, 생명력 규칙과 관계없음)
+// =============================================
+
+const castleView = { stage: 0, known: false, shakeT: 0, shakeDur: 0, flashT: 0, smoke: [], smokeAcc: 0 };
+
+// 현재/최대 생명력 비율 → 균열 단계 0~3
+function getCastleStage(ratio) {
+  let stage = 0;
+  for (const v of BALANCE.effects.castle.crackAt) if (ratio <= v) stage += 1;
+  return stage;
+}
+
+// 성 자리: 오른쪽 끝, 아래 끝은 출구 길 칸의 아래 (배치 칸을 가리지 않음)
+function getCastleBox() {
+  const s = BALANCE.effects.castle.scale;
+  const exitRow = BALANCE.map.path[BALANCE.map.path.length - 1].row;
+  const w = 16 * s;
+  const h = 15 * s;
+  const bottom = (exitRow + 1) * TILE;
+  return { x: BALANCE.map.cols * TILE - w, top: bottom - h, bottom, w, h, s };
+}
+
+function resetCastleView() {
+  Object.assign(castleView, { stage: 0, known: false, shakeT: 0, shakeDur: 0, flashT: 0, smoke: [], smokeAcc: 0 });
+}
+
+// 몬스터가 들어옴: 흔들림 + 빨간 번쩍임 + 돌 조각 (kind: normal / elite / boss)
+function onCastleHit(kind) {
+  const cfg = BALANCE.effects.castle;
+  castleView.shakeT = castleView.shakeDur = cfg.shake[kind];
+  castleView.flashT = cfg.flashTime;
+  const b = getCastleBox();
+  burst(b.x + 8 * b.s, b.top + 11 * b.s, ["#d8d0c0", "#b8ae9a", "#8a5a2b"], cfg.debris[kind], 150, { up: 90, life: 0.6, size: 4 });
+}
+
+// 매 프레임 (dt: 일시정지면 0)
+function updateCastleView(dt, ratio) {
+  const cfg = BALANCE.effects.castle;
+  const b = getCastleBox();
+  const stage = getCastleStage(ratio);
+  if (!castleView.known) {
+    castleView.known = true;
+    castleView.stage = stage;
+  } else if (stage > castleView.stage) {
+    // 금이 더 감: 조각이 더 많이 튐
+    castleView.stage = stage;
+    burst(b.x + b.w / 2, b.top + b.h / 2, ["#d8d0c0", "#b8ae9a", "#2a1d2e"], cfg.debris.stageUp, 190, { up: 110, life: 0.8, size: 5 });
+  } else if (stage < castleView.stage) {
+    // 회복으로 금이 줄어듦: 노란 반짝이가 올라감
+    castleView.stage = stage;
+    burst(b.x + b.w / 2, b.top + b.h / 2, ["#ffe066", "#fff6c0"], cfg.debris.heal, 60, { kind: "star", g: -80, life: 0.9, size: 2 });
+  }
+  castleView.shakeT = Math.max(0, castleView.shakeT - dt);
+  castleView.flashT = Math.max(0, castleView.flashT - dt);
+
+  // 3단계: 양쪽 탑 위로 회색 연기
+  if (castleView.stage >= 3 && dt > 0) {
+    castleView.smokeAcc += dt * cfg.smokeRate;
+    while (castleView.smokeAcc >= 1) {
+      castleView.smokeAcc -= 1;
+      if (castleView.smoke.length >= cfg.smokeMax) continue;
+      const col = Math.random() < 0.5 ? 2 : 13.5;
+      castleView.smoke.push({ x: b.x + col * b.s, y: b.top + 3 * b.s, vx: rnd(-4, 4), vy: rnd(-16, -9), age: 0, life: rnd(2, 3.5), size: Math.round(rnd(6, 10)) });
+    }
+  }
+  for (const p of castleView.smoke) {
+    p.age += dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+  }
+  castleView.smoke = castleView.smoke.filter((p) => p.age < p.life);
+}
+
+function drawCastleView(now) {
+  const cfg = BALANCE.effects.castle;
+  const b = getCastleBox();
+  const v = castleView;
+  const dx = v.shakeT > 0 ? Math.round(Math.sin(now / 22) * cfg.shakePx * (v.shakeT / v.shakeDur)) : 0;
+  const frame = Math.floor(now / 300) % 2;
+  Sprites.drawCastle(ctx, b.x + dx, b.bottom, b.s, v.stage, frame, v.flashT > 0 ? "hurt" : "");
+  for (const p of v.smoke) {
+    const k = p.age / p.life;
+    const size = Math.round((p.size * (0.7 + k)) / 2) * 2;
+    ctx.globalAlpha = 0.5 * (1 - k);
+    ctx.fillStyle = "#8a8494";
+    ctx.fillRect(Math.round(p.x - size / 2), Math.round(p.y - size / 2), size, size);
+  }
   ctx.globalAlpha = 1;
 }

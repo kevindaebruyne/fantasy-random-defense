@@ -109,6 +109,7 @@ function updateChapter() {
     } else {
       startChapterTransition(chapterView, target);
       Sound.play("chapter_" + target);
+      Sound.setNextFade(BALANCE.BGM.chapterFade); // 장 곡으로 바뀔 때만 1.2초 동안 줄었다 커짐
     }
   }
   chapterSnap = false;
@@ -454,6 +455,8 @@ function render() {
   cancelDragInBattle();
   const fxDt = advanceFxClock();
   drawMap();
+  updateCastleView(fxDt, game.maxLife > 0 ? game.life / game.maxLife : 1);
+  drawCastleView(performance.now());
   drawSlots();
   drawRanges();
   drawBufferPulses();
@@ -982,6 +985,7 @@ function makeAugmentChip(aug) {
 function restartGame() {
   resetGame();
   chapterSnap = true;
+  resetCastleView();
   drag = null;
   selectUnit(null);
   elMessage.textContent = "";
@@ -1060,7 +1064,8 @@ function getMusicTrack() {
     }
     if ((performance.now() - musicBossSince) / 1000 >= BALANCE.effects.bossWarning.duration) return "boss";
   }
-  return game.wave <= BALANCE.BGM.earlyLastWave ? "early" : "late";
+  // 장별 곡: 장 전환 연출이 시작될 때 같이 바뀜 (개발자 웨이브 이동, 새 게임은 바로)
+  return getChapterData(chapterView.current).music;
 }
 
 elVolume.addEventListener("input", () => {

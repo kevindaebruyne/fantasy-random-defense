@@ -78,6 +78,7 @@ const Sprites = (() => {
       else if (state === "stop") out[key] = gray(col);
       else if (state === "rage") out[key] = mix(col, "#ff2a2a", 0.4);
       else if (state === "shock") out[key] = mix(col, "#fff36a", 0.6);
+      else if (state === "hurt") out[key] = mix(col, "#ff2a2a", 0.5);
       else out[key] = col;
     }
     return out;
@@ -107,7 +108,7 @@ const Sprites = (() => {
   }
 
   // =============================================
-  // 배경: 장마다 색과 장식이 다르다 (길 모양, 배치 칸, 입구 동굴, 출구 성은 같음)
+  // 배경: 장마다 색과 장식이 다르다 (길 모양, 배치 칸, 입구 동굴은 같음. 출구 성은 drawCastle로 따로)
   // 12 x 12 "큰 픽셀"로 한 칸을 그린 뒤 4배로 확대 (처음에 4장 모두 한 번만 그려 둠)
   // =============================================
 
@@ -139,8 +140,8 @@ const Sprites = (() => {
     const slotSet = new Set(BALANCE.map.slots.map((s) => s.col + "," + s.row));
     const exitRow = BALANCE.map.path[BALANCE.map.path.length - 1].row;
     const entryRow = BALANCE.map.path[0].row;
-    // 성과 동굴이 차지하는 칸 (장식을 놓지 않음)
-    const reserved = (c, r) => (c === cols - 1 && Math.abs(r - exitRow) <= 1) || (c === 0 && Math.abs(r - entryRow) <= 1);
+    // 성과 동굴이 차지하는 칸 (장식을 놓지 않음). 성은 배경이 아니라 매 프레임 따로 그림 (drawCastle)
+    const reserved = (c, r) => (c >= cols - 2 && (r === exitRow || r === exitRow - 1)) || (c === 0 && Math.abs(r - entryRow) <= 1);
     lavaSpots[ch.id] = [];
 
     // 바탕 + 점
@@ -224,7 +225,6 @@ const Sprites = (() => {
     for (const s of BALANCE.map.slots) drawSlotPad(g, s.col * AP, s.row * AP, bg.dot1);
 
     drawCave(g, 0, entryRow * AP, bg.pathEdge);
-    drawCastle(g, (cols - 1) * AP, exitRow * AP, bg.path);
 
     // 4배 확대해서 최종 배경으로
     const { c: canvas, g: big } = makeCanvas(cols * T, rows * T);
@@ -384,50 +384,10 @@ const Sprites = (() => {
     g.fillRect(x, cy + 5, 7, 1);
   }
 
-  // 출구 성 (오른쪽 끝, 세 칸 높이), pathColor: 문 앞 길 색
-  function drawCastle(g, x, rowY, pathColor) {
-    const top = rowY - AP + 1;
-    const bottom = rowY + AP * 2 - 1;
-    // 벽
-    g.fillStyle = INK;
-    g.fillRect(x, top + 4, AP, bottom - top - 4);
-    g.fillStyle = "#c3ccd8";
-    g.fillRect(x + 1, top + 5, AP - 1, bottom - top - 6);
-    g.fillStyle = "#9aa6b8"; // 벽돌 줄
-    for (let y = top + 8; y < bottom - 1; y += 3) {
-      g.fillRect(x + 1, y, AP - 1, 1);
-      const off = ((y - top) / 3) % 2 ? 3 : 6;
-      g.fillRect(x + off, y - 2, 1, 2);
-    }
-    // 위쪽 성가퀴 + 빨간 지붕 탑
-    g.fillStyle = INK;
-    for (let i = 0; i < 4; i++) g.fillRect(x + i * 3, top + 2, 2, 3);
-    g.fillStyle = "#c3ccd8";
-    for (let i = 0; i < 4; i++) g.fillRect(x + i * 3, top + 3, 1, 2);
-    // 아래쪽 받침
-    g.fillStyle = "#8a96a8";
-    g.fillRect(x + 1, bottom - 3, AP - 1, 2);
-    // 문 (길이 들어가는 줄)
-    const gy = rowY + 1;
-    g.fillStyle = INK;
-    g.fillRect(x, gy + 1, 9, 10);
-    g.fillRect(x + 1, gy, 7, 1);
-    g.fillStyle = "#3a2618";
-    g.fillRect(x, gy + 2, 8, 9);
-    g.fillRect(x + 1, gy + 1, 6, 1);
-    g.fillStyle = "#c9a227"; // 쇠창살
-    for (let i = 1; i < 8; i += 2) g.fillRect(x + i, gy + 2, 1, 4);
-    g.fillRect(x, gy + 4, 8, 1);
-    // 문 앞 길
-    g.fillStyle = pathColor;
-    g.fillRect(x, gy + 8, 8, 3);
-  }
-
-  // 매 프레임: 동굴 속 눈 깜빡임 + 성 깃발 펄럭임
+  // 매 프레임: 동굴 속 눈 깜빡임
   function drawMapAnim(g, T, cols, now) {
     const s = T / AP;
     const entryRow = BALANCE.map.path[0].row;
-    const exitRow = BALANCE.map.path[BALANCE.map.path.length - 1].row;
     // 동굴 속 빨간 눈 (가끔 깜빡임)
     if (Math.floor(now / 160) % 25 !== 0) {
       g.fillStyle = "#ff4d4d";
@@ -435,21 +395,56 @@ const Sprites = (() => {
       g.fillRect(1 * s, ey, s, s);
       g.fillRect(3 * s, ey, s, s);
     }
-    // 깃발
-    const fx = ((cols - 1) * AP + 6) * s;
-    const fy = ((exitRow - 1) * AP - 6) * s;
+  }
+
+  // =============================================
+  // 출구의 성 (16 x 15 격자): 생명력이 줄면 금이 가고 조각이 떨어져 나감 (보이기만 함)
+  // =============================================
+
+  const CASTLE = ["..pFF........pFF", "..pFF........pFF", "..p..........p..", "k.k.k......k.k.k", "kSkSk......kSkSk", "kSSSkkkkkkkkSSSk", "kSSSkSkSkSkkSSSk", "kSwSkSsSSsSkSwSk", "kSwSkSSSSSSkSwSk", "kSSSSSSkkSSSSSSk", "kSSSSSkDDkSSSSSk", "ksSSSkDDDDkSSsSk", "kSSSSkDDDDkSSSSk", "kSSsSkDDDDkSsSSk", "kkkkkkkkkkkkkkkk"];
+  const CASTLE_PAL = { k: INK, S: "#d8d0c0", s: "#b8ae9a", w: "#4a3a5a", D: "#8a5a2b", F: "#ff4d4d", p: "#6b4a2b" };
+  // 균열 단계별 금 [열, 행] (단계가 올라가면 앞 단계 것도 같이 그림)
+  const CASTLE_CRACKS = [[], [[2, 9], [3, 10], [3, 11], [12, 8], [13, 9]], [[6, 7], [7, 8], [1, 12], [2, 13], [14, 11], [13, 12], [13, 13]],
+    [[4, 9], [4, 10], [3, 12], [9, 7], [9, 8], [10, 9], [12, 10], [12, 11], [2, 5], [2, 6], [13, 5]]];
+  // 떨어져 나간 조각 [행, 열] (빈칸이 됨)
+  const CASTLE_GONE = [[], [], [[3, 4], [4, 3], [1, 4]], [[11, 3], [12, 4], [0, 15], [1, 14]]];
+  const CASTLE_PAD = 1;
+  const castleCache = {};
+
+  // stage: 균열 0~3, frame: 깃발 펄럭임 0/1, state: "" 또는 "hurt"(빨갛게)
+  function getCastleSprite(stage, frame, state) {
+    const key = stage + "|" + frame + "|" + state;
+    if (castleCache[key]) return castleCache[key];
+    const rows = CASTLE.map((r) => r.split(""));
+    for (let st = 0; st <= stage; st++) for (const [r, c] of CASTLE_GONE[st]) rows[r][c] = ".";
+    // 깃발 끝이 펄럭임: 위 칸 끝을 한 칸 아래·오른쪽으로
+    const flutter = [];
+    if (frame === 1) {
+      for (const col of [4, 15]) {
+        if (rows[0][col] === "F" && rows[1][col] === "F") {
+          rows[0][col] = ".";
+          flutter.push(col + 1);
+        }
+      }
+    }
+    const pal = tintPalette(CASTLE_PAL, state);
+    const { c, g } = makeCanvas(CASTLE[0].length + CASTLE_PAD * 2, CASTLE.length + CASTLE_PAD * 2);
+    drawGrid(g, rows.map((r) => r.join("")), pal, CASTLE_PAD, CASTLE_PAD, 1);
+    g.fillStyle = pal.F;
+    for (const col of flutter) g.fillRect(CASTLE_PAD + col, CASTLE_PAD + 1, 1, 1);
     g.fillStyle = INK;
-    g.fillRect(fx, fy, s, 9 * s);
-    const wave = Math.floor(now / 250) % 2;
-    const FLAG = wave ? [[-5, 0, 5, 1], [-6, 1, 6, 2], [-5, 3, 5, 1]] : [[-5, 1, 5, 1], [-6, 2, 6, 2], [-4, 0, 4, 1]];
-    for (const [dx, dy, w, h] of FLAG) {
-      g.fillStyle = INK;
-      g.fillRect(fx + dx * s - s, fy + dy * s, (w + 1) * s, h * s + s);
+    for (let st = 0; st <= stage; st++) {
+      for (const [col, row] of CASTLE_CRACKS[st]) if (rows[row][col] !== ".") g.fillRect(CASTLE_PAD + col, CASTLE_PAD + row, 1, 1);
     }
-    for (const [dx, dy, w, h] of FLAG) {
-      g.fillStyle = "#ff4d4d";
-      g.fillRect(fx + dx * s, fy + dy * s + s / 2, w * s, h * s);
-    }
+    castleCache[key] = c;
+    return c;
+  }
+
+  // 성 그리기: 격자 왼쪽 x, 격자 아래 끝 bottomY, 한 칸 크기 s
+  function drawCastle(g, x, bottomY, s, stage, frame, state = "") {
+    const sprite = getCastleSprite(stage, frame, state);
+    const top = bottomY - CASTLE.length * s;
+    g.drawImage(sprite, Math.round(x - CASTLE_PAD * s), Math.round(top - CASTLE_PAD * s), sprite.width * s, sprite.height * s);
   }
 
   // 배치 칸 강조 테두리 (마우스 올림 / 드래그 결과 색)
@@ -915,7 +910,7 @@ const Sprites = (() => {
   }
 
   return {
-    getBackground, getLavaSpots, drawMapAnim, drawSlotHighlight, drawUnit, drawMonster, getMonsterScale, getMonsterLookKey, getMonsterColor, preload,
+    getBackground, getLavaSpots, drawMapAnim, drawCastle, drawSlotHighlight, drawUnit, drawMonster, getMonsterScale, getMonsterLookKey, getMonsterColor, preload,
     drawGrid, drawRects, pixelDisc, paintIcon, makeIcon,
   };
 })();

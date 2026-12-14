@@ -301,6 +301,17 @@ const BALANCE = {
       foldSteps: 4,       // 펼치기/접기 단계 수 (픽셀 느낌으로 끊어서 움직임)
       foldTime: 0.25,     // 펼치기(또는 접기)에 걸리는 시간 (초)
     },
+    // 출구의 성: 생명력 비율로 금이 감 (보이기만 함, 생명력 규칙과 관계없음)
+    castle: {
+      scale: 4,                    // 성 격자 한 칸의 픽셀 크기
+      crackAt: [0.75, 0.5, 0.25],  // 현재/최대 생명력이 이 값 이하가 될 때마다 균열 1단계씩 (75% 초과 0단계 … 25% 이하 3단계)
+      shake: { normal: 0.18, elite: 0.3, boss: 0.5 }, // 몬스터가 들어왔을 때 흔들리는 시간 (초)
+      shakePx: 3,                  // 흔들림 크기 (픽셀)
+      flashTime: 0.15,             // 빨갛게 번쩍이는 시간 (초)
+      debris: { normal: 6, elite: 10, boss: 18, stageUp: 16, heal: 10 }, // 튀는 돌 조각 / 회복 반짝이 수
+      smokeMax: 12,                // 3단계 연기 파편 최대 개수
+      smokeRate: 3,                // 3단계 연기: 초당 생기는 수
+    },
     // 장(챕터) 연출: 보기만 하는 연출, 게임 판정과 관계없음 (장 데이터는 아래 CHAPTERS)
     chapter: {
       transitionTime: 2.4,  // 새 배경이 왼쪽에서 오른쪽으로 덮이는 시간 (초)
@@ -413,7 +424,7 @@ const BALANCE = {
     pauseFade: 0.05,      // 일시정지할 때 소리를 끄는 시간 (초)
     lookahead: 0.1,       // 스케줄러가 앞을 내다보는 시간 (초)
     tickMs: 25,           // 스케줄러가 도는 간격 (밀리초)
-    earlyLastWave: 15,    // 이 웨이브까지는 early 곡, 그 뒤는 late 곡
+    chapterFade: 1.2,     // 장이 바뀌어 곡이 바뀔 때만 줄어드는/커지는 시간 (초). 장별 곡은 CHAPTERS의 music
     songs: {
       title: {
         name: "성문 앞 아침", bpm: 100, loop: true,
@@ -441,6 +452,25 @@ const BALANCE = {
           { inst: "drone", vol: 0.04, notes: "A1 - - - - - - - ".repeat(8) },
         ],
         drums: "K - h - s - h h",
+      },
+      // 2장 곡: 한 바퀴 32박 (4/4박자 8마디), 반짝임은 마디 화음 Dm Dm Gm A Dm Gm A Dm을 8분음표로
+      frost: {
+        name: "얼어붙은 설원", bpm: 84, loop: true,
+        voices: [
+          { inst: "tri", vol: 0.13, notes: "A4 - D5 - F5 - E5 - D5 - - - A4 - - - A#4 - D5 - G5 - F5 - E5 - - - - - R - A4 - D5 - F5 - A5 - G5 - - - F5 - E5 - F5 - E5 - D5 - C#5 - D5 - - - - - - -" },
+          { inst: "sine", vol: 0.16, notes: "D3 - - - A2 - - - D3 - - - F3 - - - G2 - - - A#2 - - - A2 - - - C#3 - - - D3 - - - A2 - - - A#2 - - - G2 - - - A2 - - - A2 - - - D3 - - - - - - -" },
+          { inst: "bell", vol: 0.025, notes: "D6 F6 A6 F6 D6 F6 A6 F6 D6 F6 A6 F6 D6 F6 A6 F6 D6 G6 A#6 G6 D6 G6 A#6 G6 C#6 E6 A6 E6 C#6 E6 A6 E6 D6 F6 A6 F6 D6 F6 A6 F6 D6 G6 A#6 G6 D6 G6 A#6 G6 C#6 E6 A6 E6 C#6 E6 A6 E6 D6 F6 A6 F6 D6 F6 A6 F6" },
+        ],
+        drums: "",
+      },
+      // 4장 곡: 한 바퀴 32박, 베이스는 마디 근음 E E C D E E F E를 8분음표로 (옥타브 2 2 3 2 2 2 3 2)
+      fire: {
+        name: "불타는 화산", bpm: 132, loop: true,
+        voices: [
+          { inst: "square", vol: 0.06, notes: "E4 - G4 - B4 - A4 G4 F#4 - E4 - B3 - - - C5 - B4 - A4 - G4 - A4 - F#4 - D4 - - - E4 E4 G4 - B4 - E5 - D5 - B4 - G4 - B4 - C5 - B4 A4 F4 - A4 - G#4 - F4 - E4 - - -" },
+          { inst: "sawLow", vol: 0.08, notes: "E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 C2 C2 C3 C2 C2 C2 C3 C2 D2 D2 D3 D2 D2 D2 D3 D2 E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 F2 F2 F3 F2 F2 F2 F3 F2 E2 E2 E3 E2 E2 E2 E3 E2" },
+        ],
+        drums: "B - n -",
       },
       boss: {
         name: "검은 성의 군주", bpm: 96, loop: true,
@@ -489,11 +519,11 @@ const BALANCE = {
 // 보스 웨이브 졸개와 고블린 족장이 부르는 졸개는 그 장의 normal 그림을 쓴다
 // bg: 바탕 / 점1 / 점2 / 작은 점들 / 길 테두리 / 길 / 길 점1 / 길 점2
 // ambient: 주변 효과 (petals 꽃잎, snow 눈, fog 안개+초록 불씨, embers 불씨)
-// glow: 장 전환 경계선 빛 색, sound: 장 전환 효과음 (파형, 음 높이 목록, 음량)
+// music: 장 배경음악 (BGM.songs 키), glow: 장 전환 경계선 빛 색, sound: 장 전환 효과음 (파형, 음 높이 목록, 음량)
 // =============================================
 const CHAPTERS = [
   {
-    id: 1, name: "고블린 초원", from: 1, to: 10, waves: "1~10웨이브", boss: "고블린 족장",
+    id: 1, music: "early", name: "고블린 초원", from: 1, to: 10, waves: "1~10웨이브", boss: "고블린 족장",
     monsters: {
       normal: { name: "고블린 졸병", sprite: "goblinSoldier" },
       fast:   { name: "들늑대",      sprite: "wildWolf" },
@@ -505,7 +535,7 @@ const CHAPTERS = [
     sound: { type: "triangle", notes: [523, 659, 784, 1047], vol: 0.16 },
   },
   {
-    id: 2, name: "얼어붙은 설원", from: 11, to: 20, waves: "11~20웨이브", boss: "얼음 거인",
+    id: 2, music: "frost", name: "얼어붙은 설원", from: 11, to: 20, waves: "11~20웨이브", boss: "얼음 거인",
     monsters: {
       normal: { name: "새끼 설인",   sprite: "yetiCub" },
       fast:   { name: "서리 늑대",   sprite: "frostWolf" },
@@ -517,7 +547,7 @@ const CHAPTERS = [
     sound: { type: "sine", notes: [587, 740, 880, 1175, 1480], vol: 0.16 },
   },
   {
-    id: 3, name: "저주받은 묘지", from: 21, to: 30, waves: "21~30웨이브", boss: "리치",
+    id: 3, music: "late", name: "저주받은 묘지", from: 21, to: 30, waves: "21~30웨이브", boss: "리치",
     monsters: {
       normal: { name: "해골 병사", sprite: "skeleton" },
       fast:   { name: "흡혈 박쥐", sprite: "vampireBat" },
@@ -529,7 +559,7 @@ const CHAPTERS = [
     sound: { type: "square", notes: [440, 415, 349, 330, 262], vol: 0.05 },
   },
   {
-    id: 4, name: "불타는 화산", from: 31, to: 40, waves: "31~40웨이브", boss: "고대 드래곤",
+    id: 4, music: "fire", name: "불타는 화산", from: 31, to: 40, waves: "31~40웨이브", boss: "고대 드래곤",
     monsters: {
       normal: { name: "화염 임프", sprite: "fireImp" },
       fast:   { name: "불꽃 박쥐", sprite: "flameBat" },
