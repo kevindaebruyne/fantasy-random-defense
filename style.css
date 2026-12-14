@@ -125,6 +125,79 @@ b, strong {
   padding: 16px 0 24px;
 }
 
+/* ---------- 소개 페이지 (about.html) ---------- */
+.about h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+  font-weight: normal;
+}
+
+.about-label {
+  display: inline-block;
+  margin: 22px 0 10px;
+  padding: 5px 12px;
+  font-size: 15px;
+  font-weight: normal;
+  color: var(--sun);
+  background: var(--ink);
+}
+
+.about-box {
+  padding: 10px 16px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.about-box p {
+  margin: 4px 0;
+}
+
+.about-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  background: var(--paper);
+}
+
+.about-table th,
+.about-table td {
+  padding: 7px 12px;
+  text-align: left;
+  vertical-align: top;
+  border: 2px solid var(--ink);
+}
+
+.about-table th {
+  font-weight: normal;
+  white-space: nowrap;
+  background: var(--sun);
+}
+
+.about-maker {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.about-profile {
+  flex: none;
+  image-rendering: pixelated;
+}
+
+.about-tech {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.about-tech li {
+  padding: 6px 14px;
+  font-size: 14px;
+}
+
 /* 키가 작은 화면(예: 1366x768): 머리말·꼬리말을 게임 왼쪽 빈 곳에 세워서
    게임 화면이 아래로 밀리지 않게 한다 */
 @media (max-height: 859px) and (min-width: 1340px) {
