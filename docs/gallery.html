@@ -19,7 +19,7 @@ h1 { font-size: 26px; font-weight: normal; margin: 0 0 4px; }
 .name { font-size: 15px; }
 .grade { font-size: 12px; }
 .stat { font-size: 12px; color: var(--ink-soft); line-height: 1.5; }
-.ability { font-size: 12px; line-height: 1.5; margin-top: 2px; }
+.ability { font-size: 12px; line-height: 1.5; margin-top: 2px; overflow-wrap: anywhere; }
 .unit-row { display: grid; grid-template-columns: 90px repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; align-items: stretch; }
 .row-title { display: flex; align-items: center; justify-content: center; font-size: 16px; background: #ffd98a; border: 3px solid var(--ink); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
@@ -154,13 +154,13 @@ function bossAbilityText(type) {
   const a = b.ability || {};
   const parts = [];
   if (b.immuneSlow || b.immuneFreeze) parts.push([b.immuneSlow && "둔화", b.immuneFreeze && "얼림"].filter(Boolean).join("·") + " 면역");
-  if (a.summonAt) parts.push("체력 " + a.summonAt.map(pct).join(", ") + "에서 " + BALANCE.monsters[a.summonType].name + " " + a.summonCount + "마리 소환");
-  if (a.freezeInterval) parts.push(a.freezeInterval + "초마다 " + a.freezeRange + "칸 안 유닛 1명 " + a.freezeDuration + "초 얼림");
-  if (a.absorbRange) parts.push("영혼 흡수: " + a.absorbRange + "칸 안 몬스터가 죽으면 체력 " + pct(a.absorbHeal) + " 회복, 받는 피해 -" + pct(a.absorbArmor) + " (최대 -" + pct(a.maxArmor) + ")");
-  if (a.curseInterval) parts.push(a.curseInterval + "초마다 유닛 1명 " + a.curseDuration + "초 저주 (공격 불가)");
-  if (a.armorBelow) parts.push("체력 " + pct(a.armorBelow) + " 이하에서 받는 피해 -" + pct(a.armorReduction));
-  if (a.breathInterval) parts.push(a.breathInterval + "초마다 배치 칸 가로 한 줄 " + a.breathDuration + "초 화염 (공격 불가)");
-  if (a.enrageBelow) parts.push("체력 " + pct(a.enrageBelow) + " 이하에서 이동속도 " + a.enrageSpeedMul + "배");
+  if (a.summonAt) parts.push("체력 " + a.summonAt.map(pct).join(", ") + "가 될 때 졸개 고블린 " + a.summonCount + "마리씩 소환 (" + a.summonInterval + "초 간격으로 1마리씩)");
+  if (a.freezeInterval) parts.push(a.freezeInterval + "초마다 주변 " + a.freezeRange + "칸 안 유닛 하나를 " + a.freezeDuration + "초간 얼림 (공격 불가)");
+  if (a.absorbRange) parts.push("영혼 흡수: 주변 " + a.absorbRange + "칸 안에서 몬스터가 죽을 때마다 최대 체력 " + pct(a.absorbHeal) + " 회복 + 받는 피해 " + pct(a.absorbArmor) + " 감소 (최대 " + pct(a.maxArmor) + ")");
+  if (a.curseInterval) parts.push("저주: " + a.curseInterval + "초마다 랜덤 유닛 하나 " + a.curseDuration + "초간 공격 불가");
+  if (a.armorBelow) parts.push("비늘 갑옷: 체력 " + pct(a.armorBelow) + " 이하에서 받는 피해 -" + pct(a.armorReduction));
+  if (a.breathInterval) parts.push("화염 숨결: " + a.breathInterval + "초마다 배치 칸 가로 한 줄 유닛 " + a.breathDuration + "초간 공격 불가");
+  if (a.enrageBelow) parts.push("분노: 체력 " + pct(a.enrageBelow) + " 이하에서 이동속도 " + a.enrageSpeedMul + "배");
   return parts;
 }
 
