@@ -125,9 +125,12 @@ function shuffle(list) {
 
 // ---------- 웨이브 ----------
 
-// 웨이브 번호에 따른 일반 몬스터 체력: 기본 체력 × 1.14^(웨이브 - 1)
+// 웨이브 번호에 따른 일반 몬스터 체력: 기본 체력 × 성장률^(웨이브 - 1)
+// 초반(earlyHpMultUntil 웨이브까지)은 earlyHpMult를 더 곱한다 (보스 웨이브인 10웨이브는 제외)
 function getWaveHp(wave) {
-  return Math.round(BALANCE.wave.baseHp * Math.pow(BALANCE.wave.hpGrowth, wave - 1));
+  const w = BALANCE.wave;
+  const early = wave <= w.earlyHpMultUntil ? w.earlyHpMult : 1;
+  return Math.round(w.baseHp * Math.pow(w.hpGrowth, wave - 1) * early);
 }
 
 // 웨이브 시작 시 받는 고정 골드: (구간 골드 + 증강 추가) × 증강 배율, 최소 0
