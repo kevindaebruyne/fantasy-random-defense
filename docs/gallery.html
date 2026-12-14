@@ -42,14 +42,14 @@ h1 { font-size: 26px; font-weight: normal; margin: 0 0 4px; }
   <p class="sub">게임이 쓰는 그림 코드(sprites.js, draw.js)와 숫자(balance.js)를 그대로 불러와서 그린다. 데이터가 바뀌면 여기도 자동으로 바뀐다.</p>
 
   <span class="lbl px">1. 유닛 7종 × 4등급</span>
-  <p class="note">공격력은 등급 배율을 곱한 값 (강화·버프·증강 없음)</p>
+  <p class="note">공격력은 등급 배율을 곱한 값 (강화·버프·증강 없음). 숨쉬기와 공격 동작(움츠리기 → 공격 자세)을 반복해서 보여 준다</p>
   <div id="units"></div>
 
   <span class="lbl px">2. 신화 유닛 5종</span>
   <div id="mythics" class="grid"></div>
 
   <span class="lbl px">3. 몬스터 (장별 16종)</span>
-  <p class="note">10웨이브마다 장이 바뀌면 그림만 바뀐다. 능력치는 종류(일반/빠른/방어형/엘리트)별로 같다. 보스 졸개 = 그 장의 일반 몬스터</p>
+  <p class="note">10웨이브마다 장이 바뀌면 그림만 바뀐다. 능력치는 종류(일반/빠른/방어형/엘리트)별로 같다. 보스 졸개 = 그 장의 일반 몬스터. 그림을 누르면 죽는 연출 (납작, 뼈, 연기, 부서짐)</p>
   <div id="monsters"></div>
 
   <span class="lbl px">4. 보스 4종</span>
@@ -95,6 +95,7 @@ const ZOOM = 2; // 그림 확대 배수 (CSS로 키움, 픽셀이 흐려지지 �
 
 Sprites.preload("../assets/");
 monsterScatterOn = false; // 이펙트 시연은 정해진 위치에 그림
+autoSummonFx = false;     // 소환 연출은 소환 칸과 버튼으로만
 
 // ---------- game.js 대신 쓰는 간단한 함수 (판정 없음, 그리기에 필요한 값만) ----------
 
@@ -116,6 +117,9 @@ function getUnitPos(slot, index) {
   return { x: cx + (index === 0 ? -0.22 : 0.22), y: cy };
 }
 function findSlotOfUnit(unit) { return game.slots.find((s) => s.units.includes(unit)) || null; }
+// 공격 직전 움츠리기 확인용 (사거리 안 몬스터)
+function getUnitStats(unit) { return unitStats(unit); }
+function monstersInRange(x, y, range) { return game.monsters.filter((m) => !m.gone && Math.hypot(m.x - x, m.y - y) <= range); }
 // 아스칼 브레스: 도감 칸에서는 길이 가로 한 줄 (progress = x 좌표)
 function getPathPoint(d) { return { x: d, y: game.pathY || 1.5 }; }
 
@@ -179,18 +183,23 @@ function makeCanvas(w, h) {
   return { c, g };
 }
 
-// 매 프레임 다시 그리는 그림 목록 (숨쉬기, 오라, 통통 튀기)
+// 매 프레임 다시 그리는 그림 목록 (숨쉬기, 오라, 공격 동작, 걷기)
 const portraits = [];
+const ATTACK_LOOP = 1.6; // 도감 유닛 공격 동작 반복 간격 (초)
 
 // 유닛 그림 칸 (게임과 같은 Sprites.drawUnit, 1명일 때 크기 s = 3)
+// 숨쉬기 + ATTACK_LOOP초마다 움츠리기 → 공격 자세 (draw.js makeUnitPose, 게임과 같은 숫자)
 function unitBox(unit) {
   const box = el("div", "box px");
-  const { c, g } = makeCanvas(84, 84);
+  const { c, g } = makeCanvas(104, 84);
   const seed = Math.random() * 10;
   const color = BALANCE.grades[unit.grade].color;
+  const A = BALANCE.ANIM.attack;
   portraits.push((now) => {
     g.clearRect(0, 0, c.width, c.height);
-    Sprites.drawUnit(g, unit, color, 42, 70, 3, now, {}, seed);
+    const t = (now / 1000 + seed) % ATTACK_LOOP;
+    const pose = makeUnitPose(seed, now, t < A.lungeTime ? t : null, t > ATTACK_LOOP - A.crouchTime, 1);
+    Sprites.drawUnit(g, unit, color, 46, 70, 3, now, pose, seed);
   });
   box.appendChild(c);
   const grade = el("div", "grade", BALANCE.grades[unit.grade].name);
@@ -209,13 +218,34 @@ function monsterBox(type, lines, chapter = 1) {
   const boss = isBoss({ type });
   const { c, g } = makeCanvas(boss ? 110 : 96, boss ? 96 : 80);
   const m = { type, progress: Math.random() * 3 };
-  portraits.push((now) => {
+  const y = c.height - (boss ? 26 : 16);
+  // 일반 몬스터는 누르면 죽는 연출 (이 칸만의 파편 목록으로 그림), 잠시 뒤 다시 나타남
+  const mini = { particles: [], numbers: [], shapes: [], corpses: [], deadUntil: 0 };
+  const withMini = (fn) => {
+    const saved = [ctx, canvas, fx.particles, fx.numbers, fx.shapes, fx.corpses];
+    ctx = g; canvas = c;
+    fx.particles = mini.particles; fx.numbers = mini.numbers; fx.shapes = mini.shapes; fx.corpses = mini.corpses;
+    fn();
+    mini.particles = fx.particles; mini.numbers = fx.numbers; mini.shapes = fx.shapes; mini.corpses = fx.corpses;
+    [ctx, canvas, fx.particles, fx.numbers, fx.shapes, fx.corpses] = saved;
+  };
+  if (!boss) {
+    c.style.cursor = "pointer";
+    c.title = "누르면 죽는 연출";
+    c.addEventListener("click", () => {
+      if (fx.clock < mini.deadUntil) return;
+      mini.deadUntil = fx.clock + 1.4;
+      withMini(() => addCorpseAt(m, chapter, c.width / 2, y + 9));
+    });
+  }
+  portraits.push((now, dt) => {
     g.clearRect(0, 0, c.width, c.height);
-    Sprites.drawMonster(g, m, c.width / 2, c.height - (boss ? 26 : 16), now, "", true, chapter);
+    if (fx.clock >= mini.deadUntil) Sprites.drawMonster(g, m, c.width / 2, y, now, "", true, chapter);
+    if (!boss) withMini(() => { drawCorpses(); drawFx(dt); });
   });
   box.appendChild(c);
   const data = BALANCE.bosses[type] || BALANCE.monsters[type];
-  box.appendChild(el("div", "name", boss ? data.name : getChapterData(chapter).monsters[type].name));
+  box.appendChild(el("div", "name", boss ? data.name : getChapterData(chapter).monsters[type].name + " (누르면 처치)"));
   for (const [cls, text] of lines) box.appendChild(el("div", cls, text));
   return box;
 }
@@ -369,8 +399,18 @@ function addCell(name, desc, opts) {
     canvas: c, ctx: g, every: opts.every || 1.2, t: 0, next: opts.delay || 0.3, count: 0, act: opts.act || (() => {}),
     respawn: [], tick: opts.tick || null,
     game: { monsters: [], projectiles: [], effects: [], fires: [], slots: [], augments: [], pathY: opts.pathY },
-    fx: { particles: [], numbers: [], shapes: [] },
+    fx: { particles: [], numbers: [], shapes: [], corpses: [] },
   };
+  // 버튼: 누르면 바로 한 번 (opts.buttons [[글자, 할 일(cell)]])
+  if (opts.buttons) {
+    const row = el("div", "bg-btns");
+    for (const [label, run] of opts.buttons) {
+      const b = el("button", "px", label);
+      b.addEventListener("click", () => run(cell));
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  }
   for (const [type, grade, col, row] of opts.units || []) cell.game.slots.push({ col, row, units: [makeUnit(type, grade)] });
   for (const [type, x, y] of opts.monsters || []) cell.game.monsters.push(makeMonster(type, x, y));
   cell.unit = cell.game.slots[0] && cell.game.slots[0].units[0];
@@ -620,24 +660,26 @@ addCell(BALANCE.bosses.dragon.name + " - 화염 숨결", "가로 한 줄 유닛 
 
 // ----- 소환 / 합성 / 강화 / 증강 -----
 function summonCell(grade, type) {
-  addCell("소환 반짝임 (" + BALANCE.grades[grade].name + ")", "", { every: 2,
+  const act = (c) => {
+    c.slot.units = [makeUnit(type, grade)];
+    fxSummon(c.slot, grade);
+    c.clearAt = c.t + 1.5;
+  };
+  addCell("소환 연출 (" + BALANCE.grades[grade].name + ")", "빛기둥 → 떨어짐 → 착지 고리·출렁임", { every: 2.4,
     setup: (c) => c.game.slots.push((c.slot = { col: 1.5, row: 1, units: [] })),
-    act: (c) => {
-      c.slot.units = [makeUnit(type, grade)];
-      fxSummon(c.slot, grade);
-      c.clearAt = c.t + 1.5;
-    } });
+    act, buttons: [["소환", (c) => { c.next = c.t + 2.4; act(c); }]] });
 }
 summonCell("common", "archer");
 summonCell("legendary", "sniper");
 summonCell("mythic", "seraphina");
 
-addCell("합성 (일반 3명 → 희귀)", "", { every: 2.4,
+function mergeAct(c) {
+  c.slot.units = [makeUnit("knight", "common"), makeUnit("knight", "common")];
+  c.later = { at: c.t + 0.8, run: () => { c.slot.units = [makeUnit("knight", "rare")]; fxMerge(c.slot, "rare"); } };
+}
+addCell("합성 연출 (일반 3명 → 희귀)", "흰 실루엣 3개가 빨려 들어감 → 번쩍 → 출렁임", { every: 2.8,
   setup: (c) => c.game.slots.push((c.slot = { col: 1.5, row: 1, units: [] })),
-  act: (c) => {
-    c.slot.units = [makeUnit("knight", "common"), makeUnit("knight", "common")];
-    c.later = { at: c.t + 1, run: () => { c.slot.units = [makeUnit("knight", "rare")]; fxMerge(c.slot, "rare"); } };
-  } });
+  act: mergeAct, buttons: [["합성", (c) => { c.next = c.t + 2.8; mergeAct(c); }]] });
 
 addCell("등급 강화", "그 등급 유닛 전부 반짝임", { units: [["archer", "epic", 0.3, 1], ["ice", "epic", 1.5, 0.7], ["bomber", "epic", 2.6, 1.2]], every: 1.6,
   act: () => fxUpgrade("epic") });
@@ -671,6 +713,8 @@ function updateCell(c, dt) {
   if (c.later && c.t >= c.later.at) { c.later.run(); c.later = null; }
   if (c.tick) c.tick(c, dt);
   if (c.clearAt && c.t >= c.clearAt) { c.slot.units = []; c.clearAt = 0; }
+  // 다음 공격까지 남은 시간 (공격 직전 움츠리기 표시용)
+  for (const s of game.slots) for (const u of s.units) u.cooldown = c.next - c.t;
   for (const r of c.respawn) if (c.t >= r.at) refill(r.m);
   c.respawn = c.respawn.filter((r) => c.t < r.at);
 
@@ -744,7 +788,7 @@ function frame(now) {
   const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0;
   lastTime = now;
 
-  for (const draw of portraits) draw(now);
+  for (const draw of portraits) draw(now, dt);
 
   drawChapterDemo(dt);
 
@@ -758,6 +802,7 @@ function frame(now) {
     fx.particles = c.fx.particles;
     fx.numbers = c.fx.numbers;
     fx.shapes = c.fx.shapes;
+    fx.corpses = c.fx.corpses;
 
     updateCell(c, dt);
     drawCell(c, dt);
@@ -766,6 +811,7 @@ function frame(now) {
     c.fx.particles = fx.particles;
     c.fx.numbers = fx.numbers;
     c.fx.shapes = fx.shapes;
+    c.fx.corpses = fx.corpses;
     c.game = game;
   }
   requestAnimationFrame(frame);

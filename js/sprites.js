@@ -528,38 +528,119 @@ const Sprites = (() => {
     nox: { H: "#1e1428", F: "#3a2a4a", E: "#d9a6ff", B: "#2b1d3a", L: "#120c1a", aura: "#c77dff", back: [[-2, 8, 2, 5, "#2b1d3a"], [12, 8, 2, 5, "#2b1d3a"]], front: [[12, 7, 3, 3, "#120c1a"], [13, 8, 1, 1, "#c77dff"]] },
   };
 
-  // 등급 순서대로 모습을 합친다 (영웅은 희귀 + 장식, 전설은 따로)
-  function getUnitLook(type, grade) {
-    if (grade === "mythic") return MYTHIC_LOOKS[type];
+  // 공격 자세: 몸 앞 덧그림(front)만 바꾼다
+  // common: 일반 등급 front 대신, rare/epic: 그 등급 층의 front 대신 (없으면 원래 것), legendary/mythic: 전체 front 대신
+  const UNIT_ATTACK = {
+    archer: {
+      common: [[13, 5, 1, 8, "#8b5a2b"], [12, 6, 1, 1, "#f5f5f5"], [11, 7, 1, 1, "#f5f5f5"], [10, 8, 1, 1, "#f5f5f5"], [11, 9, 1, 1, "#f5f5f5"], [12, 10, 1, 2, "#f5f5f5"], [10, 8, 6, 1, "#6b4a2b"], [15, 8, 1, 1, "#eeeeee"]],
+      legendary: [[2, 3, 8, 1, "#ffd23f"], [5, 2, 2, 1, "#ffd23f"], [3, 9, 6, 1, "#ffd23f"], [14, 2, 1, 12, "#ffd23f"], [13, 1, 1, 2, "#ffd23f"], [13, 13, 1, 2, "#ffd23f"],
+        [13, 3, 1, 2, "#e0fff8"], [12, 5, 1, 2, "#e0fff8"], [11, 7, 1, 2, "#e0fff8"], [12, 9, 1, 2, "#e0fff8"], [13, 11, 1, 2, "#e0fff8"], [10, 8, 7, 1, "#c9a227"], [16, 7, 1, 3, "#fff6c0"]],
+    },
+    knight: {
+      common: [[13, 8, 7, 1, "#eef3f8"], [12, 7, 1, 3, "#c9a227"], [11, 8, 1, 1, "#6b4a2b"], [-1, 8, 3, 4, "#c9a227"], [0, 9, 1, 2, "#e05050"], [2, 4, 8, 1, "#8a96a8"]],
+      legendary: [[2, 4, 8, 1, "#c9a227"], [5, 9, 2, 3, "#ffd23f"], [4, 10, 4, 1, "#ffd23f"], [4, -1, 4, 1, "#ffd23f"], [3, 0, 1, 1, "#ffd23f"], [8, 0, 1, 1, "#ffd23f"],
+        [13, 7, 9, 2, "#fffbe0"], [13, 7, 9, 1, "#ffffff"], [12, 6, 1, 4, "#ffd23f"], [10, 7, 2, 2, "#8b5a2b"]],
+    },
+    buffer: {
+      common: [[12, -1, 1, 11, "#8b5a2b"], [10, -5, 5, 5, "#fff6b0"], [11, -4, 3, 3, "#ffd84a"], [12, -3, 1, 1, "#ffffff"]],
+      rare: [[11, -4, 3, 3, "#7dff9a"], [12, -3, 1, 1, "#ffffff"], [5, 9, 2, 2, "#ffffff"]],
+      legendary: [[3, 7, 6, 3, "#ffffff"], [4, 10, 4, 1, "#ffffff"], [2, 1, 8, 1, "#ffd23f"], [12, -5, 1, 15, "#c9a227"], [10, -9, 5, 5, "#e0fff6"], [11, -8, 3, 3, "#9fffe0"], [12, -7, 1, 1, "#ffffff"]],
+    },
+    lightning: {
+      common: [[5, -2, 2, 2, "#5a4fcf"], [12, 0, 1, 10, "#6b4a2b"], [10, -3, 5, 4, "#fff8a0"], [11, -2, 3, 3, "#ffe066"]],
+      rare: [[5, -2, 2, 2, "#4a6cff"], [11, -2, 3, 3, "#fff36a"], [12, -1, 1, 1, "#ffffff"]],
+      legendary: [[5, 9, 2, 1, "#ffe066"], [4, 10, 2, 1, "#ffe066"], [12, 3, 1, 10, "#c9a227"], [10, -4, 5, 6, "#fff8a0"], [12, -4, 2, 3, "#ffe066"], [13, -1, 1, 2, "#ffe066"], [12, 0, 1, 1, "#ffffff"]],
+    },
+    sniper: {
+      common: [[6, 9, 8, 1, "#555555"], [13, 8, 1, 1, "#555555"], [6, 10, 2, 1, "#6b4a2b"], [14, 8, 3, 3, "#ffe066"], [17, 9, 1, 1, "#ffffff"]],
+      rare: [[9, 8, 2, 1, "#4aa3ff"]],
+      legendary: [[1, -1, 1, 3, "#f2e6c9"], [10, -1, 1, 3, "#f2e6c9"], [0, 0, 1, 2, "#c9a227"], [11, 0, 1, 2, "#c9a227"], [4, 9, 11, 1, "#c9a227"], [14, 8, 1, 1, "#c9a227"], [9, 8, 3, 1, "#ff4d4d"], [4, 10, 2, 1, "#8b5a2b"], [15, 8, 3, 3, "#ffe066"], [18, 9, 1, 1, "#ffffff"]],
+    },
+    bomber: {
+      common: [[11, 3, 1, 6, SKIN], [10, 2, 3, 2, SKIN]],
+      legendary: [[2, 9, 8, 1, "#ffb347"], [11, 3, 1, 6, SKIN], [10, 2, 3, 2, SKIN], [11, 0, 1, 1, "#ffb347"], [13, 1, 1, 1, "#ffe066"]],
+    },
+    ice: {
+      common: [[12, 0, 1, 10, "#9fd8ff"], [10, -3, 5, 4, "#e0f6ff"], [11, -2, 3, 2, "#9fd8ff"], [12, -3, 1, 1, "#ffffff"]],
+      legendary: [[3, -1, 1, 2, "#9fe8ff"], [5, -2, 2, 3, "#9fe8ff"], [8, -1, 1, 2, "#9fe8ff"], [6, -2, 1, 1, "#ffffff"], [2, 11, 8, 1, "#ffffff"],
+        [12, -1, 1, 12, "#e0f6ff"], [10, -5, 5, 5, "#ffffff"], [11, -4, 3, 3, "#9fe8ff"], [12, -3, 1, 1, "#ffffff"]],
+    },
+    // 신화
+    askal: { mythic: [[2, -2, 1, 2, "#f2e6c9"], [9, -2, 1, 2, "#f2e6c9"], [11, 8, 10, 1, "#c9a227"], [21, 7, 2, 3, "#e8eef5"], [23, 8, 1, 1, "#e8eef5"]] },
+    chronoa: { mythic: [[4, -3, 4, 2, "#2c2c54"], [5, -4, 2, 1, "#2c2c54"], [6, -5, 1, 1, "#2c2c54"], [1, -1, 10, 1, "#2c2c54"], [12, 0, 1, 10, "#c9a227"], [10, -4, 5, 5, "#fffbe6"], [11, -3, 3, 3, "#fff4c2"], [12, -2, 1, 1, "#2c2c54"]] },
+    leonhart: { mythic: [[13, 7, 10, 2, "#e8f4ff"], [13, 7, 10, 1, "#ffffff"], [12, 5, 1, 5, "#c9a227"], [10, 7, 2, 2, "#6b4a2b"]] },
+    seraphina: { mythic: [[3, -3, 6, 1, "#ffe066"], [2, -2, 1, 1, "#ffe066"], [9, -2, 1, 1, "#ffe066"], [4, 10, 4, 1, "#ffd84a"], [11, 3, 1, 6, SKIN], [10, 1, 3, 2, SKIN], [9, -2, 5, 3, "#fff1a8"], [10, -1, 3, 1, "#ffffff"]] },
+    nox: { mythic: [[11, 2, 1, 6, "#3a2a4a"], [10, -2, 5, 5, "#c77dff"], [11, -1, 3, 3, "#120c1a"], [12, 0, 1, 1, "#f0d0ff"]] },
+  };
+
+  // 공격 자세의 무기 끝 (사람 격자 칸 [x, y]): 화살, 마법, 폭탄이 여기서 나간다
+  const UNIT_TIPS = {
+    archer: [15, 8], knight: [19, 8], buffer: [12, -3], lightning: [12, -1], sniper: [17, 9], bomber: [11, 2], ice: [12, -2],
+    askal: [22, 8], chronoa: [12, -2], leonhart: [21, 7], seraphina: [11, -1], nox: [12, 0],
+  };
+  const UNIT_TIPS_LEGENDARY = { archer: [16, 8], knight: [21, 7], buffer: [12, -7], lightning: [12, -2], sniper: [18, 9], bomber: [11, 2], ice: [12, -3] };
+
+  function getUnitTip(type, grade) {
+    const t = (grade === "legendary" && UNIT_TIPS_LEGENDARY[type]) || UNIT_TIPS[type] || [12, 6];
+    return { x: t[0], y: t[1] };
+  }
+
+  // 등급 순서대로 모습을 합친다 (영웅은 희귀 + 장식, 전설은 따로). attack: 공격 자세
+  function getUnitLook(type, grade, attack = false) {
+    const atk = attack ? UNIT_ATTACK[type] || {} : {};
+    if (grade === "mythic") {
+      const base = MYTHIC_LOOKS[type];
+      return base && atk.mythic ? Object.assign({}, base, { front: atk.mythic }) : base;
+    }
     const set = UNIT_LOOKS[type];
-    if (grade === "legendary") return set.legendary;
+    if (grade === "legendary") return atk.legendary ? Object.assign({}, set.legendary, { front: atk.legendary }) : set.legendary;
     const look = Object.assign({}, set.common);
     look.back = [...(set.common.back || [])];
-    look.front = [...(set.common.front || [])];
-    const layers = grade === "rare" ? [set.rare] : grade === "epic" ? [set.rare, set.epic] : [];
-    for (const layer of layers) {
+    look.front = [...(atk.common || set.common.front || [])];
+    const layers = grade === "rare" ? ["rare"] : grade === "epic" ? ["rare", "epic"] : [];
+    for (const name of layers) {
+      const layer = set[name];
       for (const k of ["H", "F", "E", "B", "L"]) if (layer[k]) look[k] = layer[k];
       look.back.push(...(layer.back || []));
-      look.front.push(...(layer.front || []));
+      look.front.push(...(atk[name] || layer.front || []));
     }
     return look;
   }
 
-  // 유닛 그림 캐시: 24 x 24 Canvas, 사람 격자는 (6, 7)에서 시작 (장식이 위/옆으로 나갈 자리)
-  const UNIT_BOX = 24;
-  const UNIT_OX = 6;
-  const UNIT_OY = 7;
+  // 그림 → 같은 모양의 한 색 실루엣 (맞았을 때 번쩍, 둔화, 합성 연출)
+  function makeSilhouette(src, color) {
+    const { c, g } = makeCanvas(src.width, src.height);
+    g.drawImage(src, 0, 0);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = color;
+    g.fillRect(0, 0, src.width, src.height);
+    return c;
+  }
+  const SKY = "#9fdfff";
+
+  // 유닛 그림 캐시: 36 x 36 Canvas, 사람 격자는 (12, 10)에서 시작 (장식, 공격 자세 무기가 위/옆으로 나갈 자리)
+  // variant: "" 기본, "atk" 공격 자세, "white" 흰 실루엣
+  const UNIT_BOX = 36;
+  const UNIT_OX = 12;
+  const UNIT_OY = 10;
   const unitCache = {};
 
-  function getUnitSprite(type, grade) {
-    const key = type + "|" + grade;
+  function getUnitSprite(type, grade, variant = "") {
+    const key = type + "|" + grade + "|" + variant;
     if (unitCache[key]) return unitCache[key];
-    const look = getUnitLook(type, grade);
-    const { c, g } = makeCanvas(UNIT_BOX, UNIT_BOX);
-    if (look) {
-      drawRects(g, look.back || [], UNIT_OX, UNIT_OY, 1);
-      drawGrid(g, HUM, { k: INK, H: look.H, F: look.F || SKIN, E: look.E || INK, B: look.B, L: look.L }, UNIT_OX, UNIT_OY, 1);
-      drawRects(g, look.front || [], UNIT_OX, UNIT_OY, 1);
+    let c;
+    if (variant === "white") {
+      c = makeSilhouette(getUnitSprite(type, grade, ""), "#ffffff");
+    } else {
+      const look = getUnitLook(type, grade, variant === "atk");
+      const made = makeCanvas(UNIT_BOX, UNIT_BOX);
+      c = made.c;
+      const g = made.g;
+      if (look) {
+        drawRects(g, look.back || [], UNIT_OX, UNIT_OY, 1);
+        drawGrid(g, HUM, { k: INK, H: look.H, F: look.F || SKIN, E: look.E || INK, B: look.B, L: look.L }, UNIT_OX, UNIT_OY, 1);
+        drawRects(g, look.front || [], UNIT_OX, UNIT_OY, 1);
+      }
     }
     unitCache[key] = c;
     return c;
@@ -592,20 +673,38 @@ const Sprites = (() => {
     g.globalAlpha = 1;
   }
 
+  // 유닛 몸만 그리기: "발 가운데"(x, feetY)를 기준으로 가로 sx, 세로 sy 배율
+  // pose: { sx, sy, dx: 옆으로 이동, lift: 위로 뜨기, atk: 공격 자세, white: 흰 실루엣, alpha, gray }
+  function drawUnitBody(g, type, grade, x, feetY, s, pose = {}) {
+    const img = images[type];
+    g.save();
+    g.translate(Math.round(x + (pose.dx || 0)), Math.round(feetY - (pose.lift || 0)));
+    g.scale(pose.sx || 1, pose.sy || 1);
+    if (pose.alpha !== undefined) g.globalAlpha *= pose.alpha;
+    if (pose.gray) g.filter = "grayscale(1) brightness(0.9)";
+    if (img && !pose.white) {
+      drawImageAt(g, img, 0, 0, 16 * s);
+    } else {
+      // 격자 가운데(6)를 x에, 발밑(14번째 줄)을 feetY에 맞춘다
+      const sprite = getUnitSprite(type, grade, pose.white ? "white" : pose.atk ? "atk" : "");
+      g.drawImage(sprite, -(UNIT_OX + 6) * s, -(UNIT_OY + 14) * s, UNIT_BOX * s, UNIT_BOX * s);
+    }
+    g.restore();
+  }
+
   // 유닛 그리기
   // x: 가운데, feetY: 발밑, s: 확대 배수(1명 3, 2명 2)
-  // pose: { hop: 위로 뜨는 픽셀, lean: 앞으로 기울기(라디안), gray: 회색 }
+  // pose: drawUnitBody와 같음 (+ hideBody: 몸은 안 그림, noAura: 오라 안 그림)
   function drawUnit(g, unit, gradeColor, x, feetY, s, now, pose = {}, seed = 0) {
     const isMythic = unit.grade === "mythic";
     const look = getUnitLook(unit.type, unit.grade);
-    const bob = Math.round(Math.sin(now / 330 + seed * 1.7)) * (s >= 3 ? 1 : 0);
 
     // 그림자
     g.fillStyle = "rgba(42, 29, 46, 0.22)";
     g.fillRect(Math.round(x - 5 * s), Math.round(feetY - s), 10 * s, 2 * s);
 
     // 전설: 은은한 등급 색 오라, 신화: 고유 색 오라 + 빛 알갱이
-    if (unit.grade === "legendary" || isMythic) {
+    if ((unit.grade === "legendary" || isMythic) && !pose.noAura) {
       const auraColor = isMythic ? look.aura : gradeColor;
       const pulse = 0.55 + 0.35 * Math.sin(now / 260 + seed);
       const size = (isMythic ? 25 : 21) * s;
@@ -616,7 +715,7 @@ const Sprites = (() => {
     }
 
     // 크로노아: 빙글 도는 시계 테두리
-    if (isMythic && unit.type === "chronoa") {
+    if (isMythic && unit.type === "chronoa" && !pose.noAura) {
       g.save();
       g.translate(x, feetY - 8 * s);
       g.rotate(now / 1000);
@@ -627,19 +726,7 @@ const Sprites = (() => {
     }
 
     // 몸 (PNG가 있으면 그 그림)
-    const hop = (pose.hop || 0) * s;
-    const img = images[unit.type];
-    g.save();
-    g.translate(Math.round(x), Math.round(feetY - hop + bob * s * 0.34));
-    if (pose.lean) g.rotate(pose.lean);
-    if (pose.gray) g.filter = "grayscale(1) brightness(0.9)";
-    if (img) {
-      drawImageAt(g, img, 0, 0, 16 * s);
-    } else {
-      // 격자 가운데(6)를 x에, 발밑(14번째 줄)을 feetY에 맞춘다
-      g.drawImage(getUnitSprite(unit.type, unit.grade), -(UNIT_OX + 6) * s, -(UNIT_OY + 14) * s, UNIT_BOX * s, UNIT_BOX * s);
-    }
-    g.restore();
+    if (!pose.hideBody) drawUnitBody(g, unit.type, unit.grade, x, feetY, s, pose);
 
     // 발밑 등급 색 줄
     g.fillStyle = INK;
@@ -662,6 +749,31 @@ const Sprites = (() => {
   const GOLEM = ["...kkkkkk...", "..kRRRRRRk..", "..kReRReRk..", "..kRRRRRRk..", "kkkkRRRRkkkk", "kRRkRRRRkRRk", "kRRRRrRRRRRk", "kRRkRRRRkRRk", ".kkkRRrRkkk.", "...kRRRRk...", "..kRRkkRRk..", "..kkk..kkk.."];
   const SKEL = ["...kkkkkk...", "..kSSSSSSk..", "..kSkSSkSk..", "..kSSSSSSk..", "...kSkSkk...", "....kSSk....", "..kkSkkSkk..", ".kSkSSSSkSk.", "..kkSkkSkk..", "...kSSSSk...", "..kSk..kSk..", "..kk....kk.."];
   const YETI = ["....kkkk....", "..kkWWWWkk..", ".kWWWWWWWWk.", ".kWbebbebWk.", ".kWbbbbbbWk.", ".kWWbkkbWWk.", "kWWWWWWWWWWk", "kWkWWWWWWkWk", "kWkWWWWWWkWk", ".k.kWWWWk.k.", "...kWWkWWk..", "...kkk.kkk.."];
+
+  // 걷기 2번째 그림: 격자에서 바꾸는 줄 { 행 번호: 새 줄 } (박쥐는 날개 내린 그림 전체)
+  const BAT_DOWN = ["....kkkk....", "..kkBrBrkk..", ".kWWBBBBWWk.", "kWWWkBBkWWWk", "kWWk.kk.kWWk", "kk........kk"];
+  const WALK_ROWS = new Map([
+    [GOB, { 11: "...kLkkLk..." }],
+    [WOLF, { 7: ".kkWkkWkWk..", 8: "kk..kk..kk.." }],
+    [SKEL, { 10: "...kSkkSk...", 11: "...kk..kk..." }],
+    [YETI, { 10: "..kWWk.kWWk.", 11: "..kkk...kkk." }],
+    [GOLEM, { 10: "...kRRRRk...", 11: "...kkkkkk..." }],
+  ]);
+  function getFrameRows(rows, frame) {
+    if (frame !== 1) return rows;
+    if (rows === BAT) return BAT_DOWN;
+    const patch = WALK_ROWS.get(rows);
+    return patch ? rows.map((r, i) => patch[i] || r) : rows;
+  }
+
+  // 죽는 연출 종류: flat 납작, bone 뼈, smoke 연기, crumble 부서짐
+  function getDeathKind(key) {
+    const rows = (MONSTER_LOOKS[key] || {}).rows;
+    if (rows === SKEL) return "bone";
+    if (rows === BAT) return "smoke";
+    if (rows === GOLEM) return "crumble";
+    return "flat";
+  }
 
   // rows: 격자, pal: 색, extra: 덧그림 [x, y, 폭, 높이, 색], fly: 떠서 날아감, aura: 뒤에 기운
   const MONSTER_LOOKS = {
@@ -710,18 +822,25 @@ const Sprites = (() => {
     return pal.G || pal.W || pal.R || pal.S || pal.I || pal.P || Object.values(pal)[0];
   }
 
-  // 몬스터 그림 캐시 (그림 키 + 상태별). 격자 둘레에 여유 4칸
+  // 몬스터 그림 캐시 (그림 키 + 걷기 그림 + 상태별). 격자 둘레에 여유 4칸
+  // state: "" / "stop" / "rage" / "shock" (색 바꾼 그림), "white" / "sky" (한 색 실루엣)
   const PAD = 4;
   const monsterCache = {};
-  function getMonsterSprite(key, state) {
-    const cacheKey = key + "|" + (state || "");
+  function getMonsterSprite(key, state, frame = 0) {
+    const cacheKey = key + "|" + frame + "|" + (state || "");
     if (monsterCache[cacheKey]) return monsterCache[cacheKey];
-    const look = BOSS_LOOKS[key] || MONSTER_LOOKS[key];
-    const rows = look.rows;
-    const pal = Object.assign({ k: INK }, look.pal);
-    const { c, g } = makeCanvas(rows[0].length + PAD * 2, rows.length + PAD * 2);
-    drawGrid(g, rows, tintPalette(pal, state), PAD, PAD, 1);
-    if (look.extra) drawRects(g, tintRects(look.extra, state), PAD, PAD, 1);
+    let c;
+    if (state === "white" || state === "sky") {
+      c = makeSilhouette(getMonsterSprite(key, "", frame), state === "white" ? "#ffffff" : SKY);
+    } else {
+      const look = BOSS_LOOKS[key] || MONSTER_LOOKS[key];
+      const rows = getFrameRows(look.rows, frame);
+      const pal = Object.assign({ k: INK }, look.pal);
+      const made = makeCanvas(rows[0].length + PAD * 2, rows.length + PAD * 2);
+      c = made.c;
+      drawGrid(made.g, rows, tintPalette(pal, state), PAD, PAD, 1);
+      if (look.extra) drawRects(made.g, tintRects(look.extra, state), PAD, PAD, 1);
+    }
     monsterCache[cacheKey] = c;
     return c;
   }
@@ -730,9 +849,48 @@ const Sprites = (() => {
     return BOSS_LOOKS[type] ? BOSS_LOOKS[type].s : MONSTER_SCALE[type] || MONSTER_SCALE.normal;
   }
 
+  // 걷기 그림 바꾸는 간격 (초): 골렘, 박쥐, 늑대는 그림으로, 나머지는 종류로 (엘리트는 일반과 같음)
+  function getWalkInterval(type, key) {
+    const w = BALANCE.ANIM.walk;
+    const rows = MONSTER_LOOKS[key] ? MONSTER_LOOKS[key].rows : null;
+    if (rows === GOLEM) return w.golem;
+    if (rows === BAT) return w.bat;
+    if (rows === WOLF) return w.fast;
+    return type === "tank" ? w.tank : w.normal;
+  }
+
+  // 몬스터마다 걷기 박자가 다르게 (보이기만 하는 값)
+  const walkSeeds = new WeakMap();
+  function getWalkSeed(m) {
+    if (!walkSeeds.has(m)) walkSeeds.set(m, Math.random() * 10);
+    return walkSeeds.get(m);
+  }
+
+  // 몬스터 몸만 그리기: "발 가운데"(x, feetY) 기준으로 sx, sy 배율 (죽는 연출도 같이 씀)
+  // state: getMonsterSprite와 같음, alpha: 진하기
+  function drawMonsterBody(g, key, frame, s, x, feetY, sx, sy, state = "", alpha = 1) {
+    const look = BOSS_LOOKS[key] || MONSTER_LOOKS[key];
+    const w = look.rows[0].length * s;
+    const h = look.rows.length * s;
+    g.save();
+    g.translate(Math.round(x), Math.round(feetY));
+    g.scale(sx, sy);
+    g.globalAlpha *= alpha;
+    const img = images[key];
+    if (img && state !== "white" && state !== "sky") {
+      drawImageAt(g, img, 0, 0, h);
+    } else {
+      const sprite = getMonsterSprite(key, state, frame);
+      g.drawImage(sprite, -w / 2 - PAD * s, -h - PAD * s, sprite.width * s, sprite.height * s);
+    }
+    g.restore();
+  }
+
   // 몬스터 그리기. 반환: 머리 위 y (체력바 위치)
-  // state: "" / "flash" / "slow" / "stop" / "rage", chapter: 몬스터가 나온 웨이브의 장
-  function drawMonster(g, m, x, y, now, state, moving, chapter = 1) {
+  // state: "" / "stop" / "rage" / "shock" (색), chapter: 몬스터가 나온 웨이브의 장
+  // fx: { hit: 맞아서 번쩍, overlay: 하늘색 덮기 진하기(둔화/얼림), stunned: 기절 }
+  function drawMonster(g, m, x, y, now, state, moving, chapter = 1, fx = {}) {
+    const A = BALANCE.ANIM;
     const boss = BOSS_LOOKS[m.type];
     const key = getMonsterLookKey(m.type, chapter);
     const look = boss || MONSTER_LOOKS[key];
@@ -740,11 +898,38 @@ const Sprites = (() => {
     const rows = look.rows;
     const w = rows[0].length * s;
     const h = rows.length * s;
-    const phase = m.progress * 2.3;
-    // 걸을 때 통통 튀기 (멈춘 몬스터는 제자리), 나는 몬스터는 떠서 위아래로 흔들림
-    let hop = 0;
-    if (look.fly) hop = 10 + (moving ? Math.sin(now / 140 + phase) * 3 : 0);
-    else if (moving) hop = Math.abs(Math.sin(now / 130 + phase)) * (boss ? 2 : 3);
+    const seed = getWalkSeed(m);
+    const t = now / 1000 + seed;
+    let hop = 0, sx = 1, sy = 1, dx = 0, frame = 0;
+
+    if (boss) {
+      // 보스: 숨쉬기만 (크기 변화는 절반)
+      const b = Math.sin(t * A.breath.speed);
+      sy = 1 + b * A.breath.amountY * A.breath.bossMul;
+      sx = 1 - b * A.breath.amountX * A.breath.bossMul;
+    } else {
+      const interval = getWalkInterval(m.type, key);
+      const steps = t / interval;
+      if (moving) frame = Math.floor(steps) % 2;
+      if (look.fly) {
+        hop = 10 + (moving ? Math.sin(t * Math.PI / interval / 2) * A.batBob : 0);
+      } else if (moving) {
+        // 한 걸음마다 한 번 튀고, 땅에 닿을 때 찌그러짐
+        const up = Math.sin((steps % 1) * Math.PI);
+        hop = up * (rows === GOLEM ? A.golemHop : A.hop);
+        const land = Math.max(0, 1 - up / 0.35);
+        sx = 1 + (A.landSx - 1) * land;
+        sy = 1 + (A.landSy - 1) * land;
+      }
+      if (fx.stunned) {
+        frame = 0;
+        dx = Math.sin(now / 25) > 0 ? A.stun.shake : -A.stun.shake;
+      }
+      if (fx.hit) {
+        sx *= A.hit.sx;
+        sy *= A.hit.sy;
+      }
+    }
     const feetY = y + (boss ? 16 : 9);
 
     // 그림자 (땅에 그대로)
@@ -770,17 +955,14 @@ const Sprites = (() => {
     // 드래곤 날개 (퍼덕임)
     if (m.type === "dragon") {
       const up = Math.sin(now / 160) > 0 ? -2 : 0;
-      const wingCol = state === "flash" ? "#ffffff" : state === "rage" ? "#ff5a3a" : state === "stop" ? "#aaaaaa" : "#ff9a6b";
+      const wingCol = fx.hit ? "#ffffff" : state === "rage" ? "#ff5a3a" : state === "stop" ? "#aaaaaa" : "#ff9a6b";
       drawRects(g, [[-4, 5 + up, 4, 8, "k"], [-3, 6 + up, 3, 6, wingCol], [16, 5 + up, 4, 8, "k"], [16, 6 + up, 3, 6, wingCol]], left, top, s);
     }
 
-    const img = images[key];
-    if (img) {
-      drawImageAt(g, img, x, feetY - hop, h);
-    } else {
-      const sprite = getMonsterSprite(key, state);
-      g.drawImage(sprite, left - PAD * s, top - PAD * s, sprite.width * s, sprite.height * s);
-    }
+    // 몸 + 덧그림 (맞으면 흰 실루엣, 둔화/얼림이면 하늘색 실루엣)
+    const bx = x + dx, by = feetY - hop;
+    drawMonsterBody(g, key, frame, s, bx, by, sx, sy, fx.hit ? "white" : state);
+    if (!fx.hit && fx.overlay > 0) drawMonsterBody(g, key, frame, s, bx, by, sx, sy, "sky", fx.overlay);
 
     // 보스 장식 (매 프레임 움직임)
     if (m.type === "goblinChief") {
@@ -810,14 +992,32 @@ const Sprites = (() => {
     return top - (boss ? 2 : 1) * s;
   }
 
+  // 죽는 연출에 필요한 그림 정보: 그림 키, 크기, 몸 색, 테두리 색, 날기, 지금 걷기 그림
+  function getMonsterDeathInfo(m, chapter, now) {
+    const key = getMonsterLookKey(m.type, chapter);
+    const look = MONSTER_LOOKS[key];
+    const pal = look.pal;
+    const t = now / 1000 + getWalkSeed(m);
+    return {
+      key, kind: getDeathKind(key), s: getMonsterScale(m.type), fly: !!look.fly,
+      w: look.rows[0].length, h: look.rows.length,
+      body: pal.G || pal.W || pal.R || pal.S || Object.values(pal)[0], edge: INK,
+      frame: Math.floor(t / getWalkInterval(m.type, key)) % 2,
+    };
+  }
+
   // 그림 미리 만들기 + PNG 불러오기 (게임 시작 때 한 번)
   // base: assets 폴더 경로 (도감 docs/gallery.html은 "../assets/")
   function preload(base = "assets/") {
     const keys = [...Object.keys(UNIT_LOOKS), ...Object.keys(MYTHIC_LOOKS), ...Object.keys(MONSTER_LOOKS), ...Object.keys(BOSS_LOOKS)];
     loadImages(keys, base);
-    for (const type of Object.keys(UNIT_LOOKS)) for (const grade of ["common", "rare", "epic", "legendary"]) getUnitSprite(type, grade);
-    for (const type of Object.keys(MYTHIC_LOOKS)) getUnitSprite(type, "mythic");
-    for (const key of [...Object.keys(MONSTER_LOOKS), ...Object.keys(BOSS_LOOKS)]) getMonsterSprite(key, "");
+    // 유닛: 기본 + 공격 자세 + 흰 실루엣, 몬스터: 걷기 2장 × (기본 + 흰 실루엣 + 하늘색 실루엣)
+    const unitList = [];
+    for (const type of Object.keys(UNIT_LOOKS)) for (const grade of ["common", "rare", "epic", "legendary"]) unitList.push([type, grade]);
+    for (const type of Object.keys(MYTHIC_LOOKS)) unitList.push([type, "mythic"]);
+    for (const [type, grade] of unitList) for (const v of ["", "atk", "white"]) getUnitSprite(type, grade, v);
+    for (const key of Object.keys(MONSTER_LOOKS)) for (const f of [0, 1]) for (const st of ["", "white", "sky"]) getMonsterSprite(key, st, f);
+    for (const key of Object.keys(BOSS_LOOKS)) for (const st of ["", "white", "sky"]) getMonsterSprite(key, st, 0);
   }
 
   // ---------- 픽셀 문양 (12x12 문자열 격자, 증강 30종 + 화면 아이콘) ----------
@@ -910,7 +1110,7 @@ const Sprites = (() => {
   }
 
   return {
-    getBackground, getLavaSpots, drawMapAnim, drawCastle, drawSlotHighlight, drawUnit, drawMonster, getMonsterScale, getMonsterLookKey, getMonsterColor, preload,
+    getBackground, getLavaSpots, drawMapAnim, drawCastle, drawSlotHighlight, drawUnit, drawUnitBody, getUnitTip, drawMonster, drawMonsterBody, getMonsterDeathInfo, getMonsterScale, getMonsterLookKey, getMonsterColor, preload,
     drawGrid, drawRects, pixelDisc, paintIcon, makeIcon,
   };
 })();

@@ -42,10 +42,20 @@ function drawUnitIcon(unit, x, y, scale) {
   const feetY = y + (s === 3 ? 19 : 14);
   const now = performance.now();
   const seed = getUnitSeed(unit);
-  const pose = getUnitPose(unit, now);
+
+  // 처음 보이는 유닛은 소환 연출 (합성 결과는 fxMerge가 먼저 정해 둠)
+  if (!unitSeen.has(unit)) {
+    unitSeen.add(unit);
+    if (autoSummonFx) unitAnims.set(unit, { kind: "summon", t0: fx.clock });
+  }
+  const show = getSpawnPose(unit, x, feetY, s, grade.color);
+  const pose = show.busy ? makeUnitPose(seed, now, null, false, 1) : getUnitPose(unit, x / TILE, y / TILE, seed, now);
+  Object.assign(pose, show.pose);
+  if (show.sx) { pose.sx *= show.sx; pose.sy *= show.sy; }
   pose.gray = unit.disabledTime > 0;
 
   Sprites.drawUnit(ctx, unit, grade.color, x, feetY, s, now, pose, seed);
+  if (show.after) show.after();
 
   const headY = feetY - 17 * s;
 
@@ -94,12 +104,19 @@ const DISABLED_LOOKS = {
   burn:   { color: "#ff8a3a", icon: "flame", name: "화염" },
 };
 
-// 몬스터 색 상태: 시간 정지 회색, 얼림/둔화 파랑, 보스 분노 빨강
+// 몬스터 색 상태: 시간 정지 회색, 보스 분노 빨강 (얼림/둔화는 하늘색 실루엣을 덧그림: getMonsterOverlay)
 function getMonsterState(m) {
   if (m.timeStopTime > 0) return "stop";
-  if (m.freezeTime > 0 || getSlowAmount(m) > 0) return "slow";
   if (isBoss(m) && isBossEnraged(m)) return "rage";
   return "";
+}
+
+// 얼림이면 하늘색으로 덮고, 둔화면 반투명하게 덧그림 (진하기, 0이면 없음)
+function getMonsterOverlay(m) {
+  if (m.timeStopTime > 0) return 0;
+  if (m.freezeTime > 0) return BALANCE.ANIM.freezeAlpha;
+  if (getSlowAmount(m) > 0) return BALANCE.ANIM.slowAlpha;
+  return 0;
 }
 
 // 보스가 체력이 낮아 분노(빨라짐) 또는 갑옷(받는 피해 감소)이 켜졌는지
@@ -138,18 +155,21 @@ function getMonsterLook(m) {
 
 function drawMonsters() {
   const now = performance.now();
+  drawCorpses();
   // 아래쪽(화면 y가 큰) 몬스터가 위에 보이도록 y 순서로 그림
-  const list = game.monsters.map((m) => ({ m, look: getMonsterLook(m) }));
+  const list = game.monsters.filter((m) => !m.gone).map((m) => ({ m, look: getMonsterLook(m) }));
   list.sort((a, b) => a.m.y + a.look.dy - (b.m.y + b.look.dy));
   for (const { m, look } of list) {
-    const px = m.x * TILE;
-    const py = (m.y + look.dy) * TILE;
+    const push = getMonsterPush(m);
+    const px = m.x * TILE + push.x;
+    const py = (m.y + look.dy) * TILE + push.y;
     const boss = isBoss(m);
     const s = Sprites.getMonsterScale(m.type);
     const state = getMonsterVisualState(m, now);
     const moving = !isStopped(m);
+    const mfx = { hit: (monsterFlashUntil.get(m) || -1) > fx.clock, overlay: getMonsterOverlay(m), stunned: m.stunTime > 0 };
 
-    const headY = Sprites.drawMonster(ctx, m, px, py, now, state, moving, look.chapter);
+    const headY = Sprites.drawMonster(ctx, m, px, py, now, state, moving, look.chapter, mfx);
     const bodyW = (boss ? 16 : 12) * s;
     const feetY = py + (boss ? 16 : 9);
 
@@ -179,14 +199,132 @@ function drawMonsters() {
     const barY = headY - barH - 6;
     drawHpBar(px - barW / 2, barY, barW, barH, m.hp / m.maxHp);
 
-    // 기절: 머리 위에 별이 빙글빙글
+    // 기절: 머리 위에 노란 별 2개가 빙글빙글
     if (m.stunTime > 0) {
-      for (let i = 0; i < 3; i++) {
-        const a = now / 220 + (i * Math.PI * 2) / 3;
-        drawPixelStar(px + Math.cos(a) * 11, barY - 8 + Math.sin(a) * 3, 3);
+      const st = BALANCE.ANIM.stun;
+      for (let i = 0; i < 2; i++) {
+        const a = now / 1000 / st.spin + i * Math.PI;
+        const sx = Math.round(px + Math.cos(a) * 11 - st.star / 2);
+        const sy = Math.round(barY - 8 + Math.sin(a) * 3 - st.star / 2);
+        ctx.fillStyle = "#2a1d2e";
+        ctx.fillRect(sx - 1, sy - 1, st.star + 2, st.star + 2);
+        ctx.fillStyle = "#ffe066";
+        ctx.fillRect(sx, sy, st.star, st.star);
       }
     }
   }
+}
+
+// ---------- 몬스터: 맞으면 보이는 위치만 뒤로 밀림 (실제 위치와 판정은 그대로) ----------
+
+const monsterMotion = new WeakMap(); // 몬스터 → { lx, ly: 지난 위치, dx, dy: 가는 방향, mag, t: 밀린 크기와 시각 }
+
+function getMotion(m) {
+  let mo = monsterMotion.get(m);
+  if (!mo) {
+    mo = { lx: m.x, ly: m.y, dx: 1, dy: 0, mag: 0, t: 0 };
+    monsterMotion.set(m, mo);
+  }
+  return mo;
+}
+
+// 지금 밀린 크기 (초당 returnSpeed 픽셀로 돌아옴)
+function pushNow(mo) {
+  return Math.max(0, mo.mag - BALANCE.ANIM.hit.returnSpeed * (fx.clock - mo.t));
+}
+
+// 매 프레임: 가는 방향을 기억하고, 밀린 만큼 반대 방향으로 그림
+function getMonsterPush(m) {
+  const mo = getMotion(m);
+  const ddx = m.x - mo.lx, ddy = m.y - mo.ly;
+  const d = Math.hypot(ddx, ddy);
+  if (d > 1e-4) {
+    mo.dx = ddx / d;
+    mo.dy = ddy / d;
+    mo.lx = m.x;
+    mo.ly = m.y;
+  }
+  const mag = pushNow(mo);
+  return { x: -mo.dx * mag, y: -mo.dy * mag };
+}
+
+function pushMonster(m, amount) {
+  if (isBoss(m)) return; // 보스는 번쩍임만
+  const h = BALANCE.ANIM.hit;
+  const mo = getMotion(m);
+  mo.mag = Math.min(h.maxPush, pushNow(mo) + (amount >= h.bigDamage ? h.bigPush : h.push));
+  mo.t = fx.clock;
+}
+
+// ---------- 몬스터가 죽을 때: 게임에서는 바로 빠지고 연출만 따로 재생 ----------
+
+function addCorpse(m) {
+  const look = getMonsterLook(m);
+  const push = getMonsterPush(m);
+  addCorpseAt(m, look.chapter, m.x * TILE + push.x, (m.y + look.dy) * TILE + push.y + 9);
+}
+
+// 죽는 연출을 화면 위치(x, 발밑 feetY)에 만든다 (도감은 이걸 바로 부름)
+function addCorpseAt(m, chapter, x, feetY) {
+  const info = Sprites.getMonsterDeathInfo(m, chapter, performance.now());
+  if (!fx.corpses) fx.corpses = [];
+  if (fx.corpses.length >= BALANCE.ANIM.death.maxCorpses) fx.corpses.shift();
+  fx.corpses.push({ info, x, feetY, lift: info.fly ? 10 : 0, t0: fx.clock, spawned: false });
+}
+
+function drawCorpses() {
+  if (!fx.corpses || fx.corpses.length === 0) return;
+  const D = BALANCE.ANIM.death;
+  fx.corpses = fx.corpses.filter((c) => drawCorpse(c, fx.clock - c.t0, D));
+}
+
+// 죽는 연출 하나 그리기. 반환: 아직 남아 있는지
+function drawCorpse(c, a, D) {
+  const { info, x, feetY } = c;
+  const s = info.s;
+  const bodyY = feetY - c.lift;
+  const midY = bodyY - (info.h * s) / 2;
+  if (info.kind === "flat") {
+    // 납작: 가로로 퍼지고 세로로 눌린 뒤 몸 색 파편
+    if (a < D.flatTime) {
+      const k = a / D.flatTime;
+      Sprites.drawMonsterBody(ctx, info.key, info.frame, s, x, bodyY, 1 + (D.flatSx - 1) * k, 1 + (D.flatSy - 1) * k, a < D.flatWhite ? "white" : "");
+      return true;
+    }
+    burst(x, feetY - 4, [info.body, info.body, "#ffffff"], D.flatBits, 130, { up: 60, life: 0.5 });
+    return false;
+  }
+  if (info.kind === "smoke") {
+    // 연기: 떠오르며 작아지고 흐려짐 + 연보라 연기
+    if (!c.spawned) {
+      c.spawned = true;
+      burst(x, midY, ["#d9c8f0", "#bfa8e0", "#ece2ff"], D.smokePuffs, 60, { kind: "smoke", g: -40, life: 0.6, size: 9 });
+    }
+    if (a >= D.smokeTime) return false;
+    const k = a / D.smokeTime;
+    const sc = 1 - 0.6 * k;
+    Sprites.drawMonsterBody(ctx, info.key, info.frame, s, x, bodyY - D.smokeRise * k, sc, sc, "", 1 - k);
+    return true;
+  }
+  // 뼈 / 부서짐: 흰색으로 잠깐 번쩍인 뒤 조각이 튀고 땅에서 한 번 튕김
+  if (a < D.white) {
+    Sprites.drawMonsterBody(ctx, info.key, info.frame, s, x, bodyY, 1, 1, "white");
+    return true;
+  }
+  const floor = () => feetY + rnd(-3, 4);
+  if (info.kind === "bone") {
+    for (let i = 0; i < D.bones; i++) {
+      addParticle({ x: x + rnd(-8, 8), y: midY + rnd(-8, 8), vx: rnd(-110, 110), vy: -rnd(140, 240), g: 700, life: D.boneLife,
+        kind: "bone", w: 8, h: i === 0 ? 7 : 3, skull: i === 0, color: info.body, floor: floor(), size: 8 });
+    }
+  } else {
+    for (let i = 0; i < D.rocks; i++) {
+      addParticle({ x: x + rnd(-10, 10), y: midY + rnd(-8, 8), vx: rnd(-120, 120), vy: -rnd(120, 230), g: 700, life: D.rockLife,
+        kind: "rock", size: Math.round(rnd(4, 9)), color: i % 3 === 2 ? info.edge : info.body, floor: floor() });
+    }
+    burst(x, feetY - 4, ["#b8a898", "#9a8f80", "#d8cfc0"], 8, 50, { kind: "smoke", g: -20, life: 0.6, size: 10 });
+  }
+  return false;
 }
 
 // =============================================
@@ -196,9 +334,13 @@ function drawMonsters() {
 
 // 너무 많아지면 오래된 것부터 지움 (느려지지 않게)
 const FX_LIMITS = { particles: 320, numbers: 36, shapes: 100 };
-const fx = { particles: [], numbers: [], shapes: [], clock: 0, last: 0 };
+const fx = { particles: [], numbers: [], shapes: [], corpses: [], clock: 0, last: 0 };
 
-const unitAttackAt = new WeakMap();   // 유닛 → { t: 공격한 시각, dir: 바라보는 방향 }
+const unitAttackAt = new WeakMap();   // 유닛 → { t: 공격한 시각, dir: 바라보는 방향, tip: 무기 끝 (유닛 위치에서 픽셀) }
+const lastTipAt = new Map();          // "x,y"(유닛 위치) → 무기 끝 (번개 선 시작점)
+const unitAnims = new WeakMap();      // 유닛 → 소환/합성 연출 { kind, t0 }
+const unitSeen = new WeakSet();       // 한 번이라도 그린 유닛
+let autoSummonFx = true;              // 처음 보이는 유닛에 소환 연출 (도감은 끄고 버튼으로)
 const monsterFlashUntil = new WeakMap(); // 몬스터 → 하얗게 깜빡임이 끝나는 시각
 const tickDamage = new WeakMap();     // 몬스터 → 화상/불길 피해 모아 두기
 let pendingCrit = null;               // 다음 명중이 치명타인 몬스터
@@ -253,7 +395,7 @@ function addNumber(x, y, text, color, big = false) {
 function handleVfx(type, d) {
   switch (type) {
     case "attack":
-      unitAttackAt.set(d.unit, { t: fx.clock, dir: d.target.x >= d.x ? 1 : -1 });
+      onAttackFx(d);
       break;
     case "hit":
       onHitFx(d);
@@ -301,6 +443,34 @@ function handleVfx(type, d) {
   }
 }
 
+// 공격 순간: 공격 자세 시작 + 무기 끝 위치 기억 (화살, 마법, 폭탄, 번개가 여기서 나가 보이게)
+function onAttackFx(d) {
+  const A = BALANCE.ANIM.attack;
+  const unit = d.unit;
+  const dir = d.target.x >= d.x ? 1 : -1;
+  const slot = typeof findSlotOfUnit === "function" ? findSlotOfUnit(unit) : null;
+  const s = slot && slot.units.length === 2 ? 2 : 3;
+  const feetOff = s === 3 ? 19 : 14;
+  const tipGrid = Sprites.getUnitTip(unit.type, unit.grade);
+  const busy = isSpawnBusy(unit); // 소환/합성 연출 중이면 공격 자세 생략
+  const sx = busy ? 1 : A.lungeSx, sy = busy ? 1 : A.lungeSy;
+  const tip = {
+    ox: (tipGrid.x - 6) * s * sx + (busy ? 0 : A.lungeForward * dir),
+    oy: feetOff + (tipGrid.y - 14) * s * sy,
+  };
+  unitAttackAt.set(unit, { t: fx.clock, dir, tip, skip: busy });
+  lastTipAt.set(d.x + "," + d.y, tip);
+  if (lastTipAt.size > 64) lastTipAt.delete(lastTipAt.keys().next().value);
+
+  // 덤 효과: 저격수 총구 연기, 번개술사 지팡이 끝 불꽃
+  const tx = d.x * TILE + tip.ox, ty = d.y * TILE + tip.oy;
+  if (unit.grade !== "mythic" && unit.type === "sniper") {
+    burst(tx + 4 * dir, ty, ["#c8c4cc", "#a8a4ac"], A.sniperSmoke, 25, { kind: "smoke", g: -40, life: 0.45, size: 5 });
+  } else if (unit.grade !== "mythic" && unit.type === "lightning") {
+    burst(tx, ty, ["#fff36a", "#ffffff"], A.lightningSparks, 80, { g: 0, size: 3, life: 0.22 });
+  }
+}
+
 function onHitFx(d) {
   const m = d.m;
   const x = m.x * TILE;
@@ -317,7 +487,8 @@ function onHitFx(d) {
     tickDamage.set(m, acc);
     return;
   }
-  monsterFlashUntil.set(m, fx.clock + 0.09);
+  monsterFlashUntil.set(m, fx.clock + BALANCE.ANIM.hit.time);
+  pushMonster(m, d.amount);
   if (pendingCrit === m) {
     pendingCrit = null;
     addNumber(x, y - 6, shortNum(d.amount) + "!", "#ffa41b", true);
@@ -336,7 +507,7 @@ function onKillFx(m) {
     addShape({ type: "ring", x, y, color: "#ffffff", r0: 10, r1: 140, life: 0.6, width: 8 });
     addShape({ type: "flash", x, y, color: "#ffffff", size: 120, life: 0.3 });
   } else {
-    burst(x, y, [color, color, "#ffffff"], 11, 130, { up: 60, life: 0.5 });
+    addCorpse(m); // 종류별 죽는 연출 (납작, 뼈, 연기, 부서짐)
   }
 }
 
@@ -372,7 +543,8 @@ function onImpactFx(p) {
       break;
     case "knight": {
       const big = grade === "legendary";
-      addShape({ type: "slash", x, y, r: big ? 30 : 22, color: big ? "#ffd23f" : "#ffffff", life: 0.2, width: big ? 7 : 5 });
+      const A = BALANCE.ANIM.attack;
+      addShape({ type: "slash", x, y, r: big ? 30 : A.knightSlashR, color: big ? "#ffd23f" : "#ffffff", life: 0.2, width: big ? 7 : A.knightSlashWidth });
       if (big) addShape({ type: "ring", x: p.originX * TILE, y: p.originY * TILE, color: "#ffd23f", r0: 8, r1: p.range * TILE, life: 0.35, width: 4 });
       break;
     }
@@ -380,7 +552,7 @@ function onImpactFx(p) {
       burst(x, y, "#ffd84a", 4, 70, { kind: "star", g: 0, size: 3, life: 0.3 });
       break;
     case "sniper":
-      addShape({ type: "line", x1: p.originX * TILE, y1: p.originY * TILE, x2: x, y2: y, color: grade === "legendary" ? "#ffd23f" : "#ffe9a8", life: 0.14 });
+      addShape({ type: "line", x1: p.originX * TILE + (p.vis ? p.vis.ox : 0), y1: p.originY * TILE + (p.vis ? p.vis.oy : 0), x2: x, y2: y, color: grade === "legendary" ? "#ffd23f" : "#ffe9a8", life: 0.14 });
       burst(x, y, ["#ffd27a", "#ffffff"], 5, 120, { size: 3, life: 0.3 });
       break;
     case "bomber":
@@ -395,29 +567,115 @@ function onImpactFx(p) {
 
 // ---------- 소환 / 합성 / 강화 / 증강 반짝임 ----------
 
-function slotCenterPx(slot) {
-  return { x: (slot.col + 0.5) * TILE, y: (slot.row + 0.5) * TILE };
-}
-
+// 소환 연출 시작 (게임에서는 처음 보이는 유닛에 저절로 시작, 도감은 이 함수로)
 function fxSummon(slot, gradeKey) {
   if (!slot) return;
-  const { x, y } = slotCenterPx(slot);
-  const color = BALANCE.grades[gradeKey].color;
-  const big = gradeKey === "legendary" || gradeKey === "mythic";
-  addShape({ type: "beam", x, y, color, life: big ? 0.8 : 0.5, width: big ? 30 : 20 });
-  burst(x, y + 10, [color, "#ffffff"], big ? 22 : 10, big ? 140 : 90, { kind: "star", g: -40, size: 3, life: 0.7 });
+  const unit = [...slot.units].reverse().find((u) => u.grade === gradeKey);
+  if (!unit) return;
+  unitSeen.add(unit);
+  unitAnims.set(unit, { kind: "summon", t0: fx.clock });
 }
 
+// 합성 연출 시작: 칸의 새 유닛에 흰 실루엣 3개가 빨려 들어간 뒤 번쩍 (결과는 이미 정해져 있음)
 function fxMerge(slot, gradeKey) {
   if (!slot) return;
-  const { x, y } = slotCenterPx(slot);
-  const color = BALANCE.grades[gradeKey].color;
-  addShape({ type: "flash", x, y, color: "#ffffff", size: 70, life: 0.3 });
-  addShape({ type: "ring", x, y, color, r0: 8, r1: 80, life: 0.5, width: 6 });
-  addShape({ type: "ring", x, y, color: "#ffffff", r0: 4, r1: 50, life: 0.4, width: 3 });
-  addShape({ type: "beam", x, y, color, life: 0.7, width: 34 });
-  burst(x, y, [color, "#ffffff", "#ffd23f"], 26, 200, { kind: "star", g: 60, size: 4, life: 0.8 });
-  addNumber(x, y - 30, "합성!", color, true);
+  const unit = slot.units.find((u) => u.grade === gradeKey) || slot.units[0];
+  if (!unit) return;
+  unitSeen.add(unit);
+  unitAnims.set(unit, { kind: "merge", t0: fx.clock });
+}
+
+// 소환/합성 연출이 아직 진행 중인지 (이때는 공격 자세 생략)
+function isSpawnBusy(unit) {
+  const r = unitAnims.get(unit);
+  if (!r) return false;
+  const a = fx.clock - r.t0;
+  const S = BALANCE.ANIM.summon, M = BALANCE.ANIM.merge;
+  return r.kind === "summon" ? a < S.wobbleEnd : a < M.pullTime + M.wobbleTime;
+}
+
+// 착지 출렁임: 세로 wobbleSy에서 시작해 1로 출렁이며 돌아옴, 가로는 반대로 (u: 0 → 1)
+function landWobble(u) {
+  const sy = 1 - (1 - BALANCE.ANIM.summon.wobbleSy) * (1 - u) * Math.cos(u * Math.PI * 2.5);
+  return { sx: 2 - sy, sy };
+}
+
+// 위에서 내려와 점점 가늘어지는 빛기둥 (k: 0 → 1)
+function drawDropBeam(x, feetY, color, k, s) {
+  const S = BALANCE.ANIM.summon;
+  const w = Math.max(0, Math.round(S.beamWidth * (s / 3) * (1 - k)));
+  if (w <= 0) return;
+  const top = feetY - 170;
+  const bottom = top + (feetY + 4 - top) * Math.min(1, k / 0.2);
+  ctx.globalAlpha = 0.6 * (1 - k * 0.6);
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x - w / 2), top, w, Math.round(bottom - top));
+  ctx.globalAlpha = 0.9 * (1 - k * 0.5);
+  ctx.fillStyle = "#ffffff";
+  const cw = Math.max(2, Math.round(w / 4));
+  ctx.fillRect(Math.round(x - cw / 2), top, cw, Math.round(bottom - top));
+  ctx.globalAlpha = 1;
+}
+
+// 소환/합성 연출 중인 유닛의 모습. 반환: { busy, pose, sx, sy, after: 유닛 다음에 그릴 것 }
+// 빛기둥은 여기서 바로(유닛 뒤에) 그리고, 착지·번쩍 순간에 파편을 한 번 만든다
+function getSpawnPose(unit, x, feetY, s, color) {
+  const r = unitAnims.get(unit);
+  if (!r) return { busy: false, pose: {} };
+  const a = fx.clock - r.t0;
+  const S = BALANCE.ANIM.summon, M = BALANCE.ANIM.merge;
+
+  if (r.kind === "summon") {
+    if (a >= Math.max(S.wobbleEnd, S.beamTime)) { unitAnims.delete(unit); return { busy: false, pose: {} }; }
+    if (a < S.beamTime) drawDropBeam(x, feetY, color, a / S.beamTime, s);
+    if (a < S.dropStart) return { busy: true, pose: { hideBody: true, noAura: true } };
+    if (a < S.landAt) {
+      const q = (a - S.dropStart) / (S.landAt - S.dropStart);
+      return { busy: true, pose: { lift: S.dropHeight * (1 - q * q), alpha: q, noAura: true } };
+    }
+    if (!r.landed) {
+      r.landed = true;
+      addShape({ type: "sqring", x, y: feetY - 2 * s, color, r0: 6 * s, r1: S.ringSize, life: 0.35, width: 4 });
+      burst(x, feetY - 2, [color, "#ffffff"], S.sparks, 120, { up: 70, life: 0.5 });
+      burst(x, feetY, ["#d8c8a8", "#bfae8a"], 6, 50, { kind: "smoke", g: -20, life: 0.5, size: 8 });
+    }
+    if (a < S.wobbleEnd) {
+      const w = landWobble((a - S.landAt) / (S.wobbleEnd - S.landAt));
+      return { busy: true, pose: {}, sx: w.sx, sy: w.sy };
+    }
+    return { busy: false, pose: {} };
+  }
+
+  // 합성
+  const end = M.pullTime + Math.max(M.wobbleTime, S.beamTime);
+  if (a >= end) { unitAnims.delete(unit); return { busy: false, pose: {} }; }
+  if (a < M.pullTime) {
+    // 흰 실루엣 3개가 칸 가운데로 빨려 들어옴 (점점 빨라짐), 칸의 유닛은 깜빡임
+    const k = a / M.pullTime;
+    const e = 1 - k * k;
+    const blinkOff = Math.floor(a / M.blink) % 2 === 1;
+    return {
+      busy: true,
+      pose: blinkOff ? { hideBody: true } : {},
+      after: () => {
+        for (const [ox, oy] of M.from) Sprites.drawUnitBody(ctx, unit.type, unit.grade, x + ox * e, feetY + oy * e, s, { white: true, alpha: 0.5 + 0.5 * k });
+      },
+    };
+  }
+  if (!r.flashed) {
+    r.flashed = true;
+    const cy = feetY - 8 * s;
+    addShape({ type: "flash", x, y: cy, color: "#ffffff", size: M.flashSize, life: 0.3 });
+    burst(x, cy, color, M.sparks, 190, { up: 40, life: 0.7, size: 4 });
+    burst(x, cy, "#ffffff", M.whiteSparks, 150, { up: 40, life: 0.5, size: 4 });
+    addNumber(x, cy - 30, "합성!", color, true);
+  }
+  if (a - M.pullTime < S.beamTime) drawDropBeam(x, feetY, color, (a - M.pullTime) / S.beamTime, s);
+  if (a < M.pullTime + M.wobbleTime) {
+    const w = landWobble((a - M.pullTime) / M.wobbleTime);
+    return { busy: true, pose: {}, sx: w.sx, sy: w.sy };
+  }
+  return { busy: false, pose: {} };
 }
 
 function fxUpgrade(gradeKey) {
@@ -442,20 +700,55 @@ function fxAugment() {
 
 // ---------- 공격 모션 / 몬스터 깜빡임 ----------
 
-// 공격하면 0.22초 동안 살짝 튀어 오르고 앞으로 기울어진다 (기사는 더 크게 기울임)
-function getUnitPose(unit) {
-  const a = unitAttackAt.get(unit);
-  if (!a) return {};
-  const t = (fx.clock - a.t) / 0.22;
-  if (t < 0 || t > 1) return {};
-  const k = Math.sin(t * Math.PI);
-  const melee = unit.type === "knight" || (unit.grade === "mythic" && unit.type === "leonhart");
-  return { hop: k * (melee ? 1 : 2.5), lean: a.dir * k * (melee ? 0.28 : 0.1) };
+// 유닛 모습 계산 (숨쉬기 + 움츠리기/튀어나가기). 도감도 같이 씀
+// lungeAge: 공격한 지 지난 시간 (없으면 null), crouch: 공격 직전 움츠림, dir: 바라보는 방향
+function makeUnitPose(seed, now, lungeAge, crouch, dir) {
+  const B = BALANCE.ANIM.breath, A = BALANCE.ANIM.attack;
+  const b = Math.sin((now / 1000) * B.speed + seed);
+  const pose = { sx: 1 - b * B.amountX, sy: 1 + b * B.amountY, dx: 0 };
+  if (lungeAge !== null && lungeAge >= 0 && lungeAge < A.lungeTime) {
+    const k = lungeAge / A.lungeTime;
+    pose.atk = true;
+    pose.sx *= A.lungeSx + (1 - A.lungeSx) * k;
+    pose.sy *= A.lungeSy + (1 - A.lungeSy) * k;
+    pose.dx = A.lungeForward * (1 - k) * dir;
+  } else if (crouch) {
+    pose.sx *= A.crouchSx;
+    pose.sy *= A.crouchSy;
+    pose.dx = -A.crouchBack * dir;
+  }
+  return pose;
 }
 
-// 몬스터 색 상태: 맞으면 하얗게, 감전이면 노랗게 깜빡임, 그 외 상태 색
+// 게임 유닛의 모습: 공격 순간부터 튀어나가기, 공격 직전(사거리 안에 적)에는 움츠리기
+// 버퍼는 버프 파동이 나갈 때도 같은 동작. lx, ly: 유닛 위치 (칸)
+function getUnitPose(unit, lx, ly, seed, now) {
+  const A = BALANCE.ANIM.attack;
+  const rec = unitAttackAt.get(unit);
+  let lunge = rec && !rec.skip ? fx.clock - rec.t : null;
+  const dir = rec ? rec.dir : 1;
+  let crouch = false;
+  if (unit.disabledTime > 0) return makeUnitPose(seed, now, null, false, dir);
+  if (unit.type === "buffer" && unit.grade !== "mythic") {
+    // 버프 파동 주기(2초)는 drawBufferPulses와 같음
+    const p = (fx.clock + seed) % 2;
+    if (p < A.lungeTime && (lunge === null || lunge >= A.lungeTime)) lunge = p;
+    else if (p > 2 - A.crouchTime) crouch = true;
+  }
+  if (!crouch && unit.cooldown !== undefined && unit.cooldown <= A.crouchTime && (lunge === null || lunge >= A.lungeTime)) {
+    crouch = unitHasTarget(unit, lx, ly);
+  }
+  return makeUnitPose(seed, now, lunge, crouch, dir);
+}
+
+// 사거리 안에 적이 있는지 (보이기용 확인, 게임 판정에는 안 씀)
+function unitHasTarget(unit, lx, ly) {
+  if (typeof getUnitStats !== "function" || typeof monstersInRange !== "function") return false;
+  return monstersInRange(lx, ly, getUnitStats(unit).range).length > 0;
+}
+
+// 몬스터 색 상태: 감전이면 노랗게 깜빡임, 그 외 상태 색 (맞았을 때 흰 실루엣은 drawMonsters에서)
 function getMonsterVisualState(m, now) {
-  if ((monsterFlashUntil.get(m) || -1) > fx.clock) return "flash";
   if (m.shockTime > 0 && Math.floor(now / 90) % 2 === 0) return "shock";
   return getMonsterState(m);
 }
@@ -502,8 +795,16 @@ function drawFires() {
 
 function drawProjectiles() {
   for (const p of game.projectiles) {
-    const x = Math.round(p.x * TILE);
-    const y = Math.round(p.y * TILE);
+    // 공격 자세의 무기 끝에서 나가 보이게: 처음엔 무기 끝만큼 비켜 그리고, 날아갈수록 실제 위치로 (판정 위치는 그대로)
+    if (!p.vis) {
+      const a = unitAttackAt.get(p.unit);
+      p.vis = a && fx.clock - a.t < 0.25 ? a.tip : { ox: 0, oy: 0 };
+    }
+    const flown = Math.hypot(p.x - p.originX, p.y - p.originY);
+    const rest = Math.hypot(p.target.x - p.x, p.target.y - p.y);
+    const f = 1 - flown / Math.max(0.001, flown + rest);
+    const x = Math.round(p.x * TILE + p.vis.ox * f);
+    const y = Math.round(p.y * TILE + p.vis.oy * f);
     const grade = p.unit.grade;
     const kind = p.isMythic ? p.unitType : p.unitType;
     ctx.save();
@@ -606,6 +907,8 @@ function drawEffects() {
     if (e.type === "lightning") {
       // 지그재그 번개 (매 프레임 모양이 바뀌어 지지직)
       const pts = e.points.map((p) => [p.x * TILE, p.y * TILE]);
+      if (first) e.tip = lastTipAt.get(e.points[0].x + "," + e.points[0].y) || null;
+      if (e.tip) { pts[0][0] += e.tip.ox; pts[0][1] += e.tip.oy + 10; } // 아래 -10과 합쳐 지팡이 끝
       if (first) for (let i = 1; i < pts.length; i++) burst(pts[i][0], pts[i][1], ["#fff36a", "#ffffff"], 5, 110, { g: 0, size: 3, life: 0.25 });
       ctx.globalAlpha = Math.min(1, t * 1.5);
       ctx.lineCap = "square";
@@ -699,6 +1002,20 @@ function drawFx(dt) {
     p.vy += p.g * dt;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
+    // 땅이 있는 파편(뼈, 돌): 한 번 튕긴 뒤 멈춤
+    if (p.floor !== undefined && p.y >= p.floor && p.vy > 0) {
+      p.y = p.floor;
+      if (!p.bounced) {
+        p.bounced = true;
+        p.vy *= -0.4;
+        p.vx *= 0.6;
+      } else {
+        p.vy = 0;
+        p.vx = 0;
+        p.g = 0;
+        p.rest = true;
+      }
+    }
   }
   fx.particles = fx.particles.filter((p) => p.age < p.life);
   for (const p of fx.particles) {
@@ -715,6 +1032,22 @@ function drawFx(dt) {
       const s = p.size;
       ctx.fillRect(x - s, y, s * 3, s);
       ctx.fillRect(x, y - s, s, s * 3);
+    } else if (p.kind === "bone" || p.kind === "rock") {
+      // 뼈 조각: 가로세로를 번갈아 그려 빙글빙글, 돌: 테두리 있는 네모
+      ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
+      const spin = p.kind === "bone" && !p.rest && Math.floor(p.age / BALANCE.ANIM.death.spin) % 2 === 1;
+      const w = p.kind === "rock" ? p.size : spin ? p.h : p.w;
+      const h = p.kind === "rock" ? p.size : spin ? p.w : p.h;
+      const l = Math.round(x - w / 2), t = Math.round(y - h);
+      ctx.fillStyle = "#2a1d2e";
+      ctx.fillRect(l - 1, t - 1, w + 2, h + 2);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(l, t, w, h);
+      if (p.skull && !spin) {
+        ctx.fillStyle = "#2a1d2e";
+        ctx.fillRect(l + 1, t + 2, 2, 2);
+        ctx.fillRect(l + w - 3, t + 2, 2, 2);
+      }
     } else {
       ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
       ctx.fillStyle = p.color;
@@ -782,6 +1115,15 @@ function drawShape(s, k) {
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r0 + (s.r1 - s.r0) * k, 0, Math.PI * 2);
       ctx.stroke();
+      break;
+    }
+    case "sqring": {
+      // 소환 착지: 등급 색 사각 고리가 퍼짐
+      const r = Math.round(s.r0 + (s.r1 - s.r0) * k);
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width;
+      ctx.strokeRect(Math.round(s.x - r), Math.round(s.y - r * 0.5), r * 2, r);
       break;
     }
     case "flash": {

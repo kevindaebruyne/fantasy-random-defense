@@ -330,6 +330,46 @@ const BALANCE = {
     },
   },
 
+  // ---------- 애니메이션 (보이기만 함: 공격 시점, 피해, 사거리, 몬스터 위치 판정과 관계없음) ----------
+  // 시간은 초, 거리는 화면 픽셀, 배율은 1 = 원래 크기
+  ANIM: {
+    // 숨쉬기: 세로 1 ± amountY, 가로 1 ∓ amountX (sin(시간 × speed))
+    breath: { speed: 3, amountY: 0.035, amountX: 0.025, bossMul: 0.5 },
+    // 유닛 공격: 움츠리기(공격 직전) → 튀어나가기(공격 순간부터)
+    attack: {
+      crouchTime: 0.09,  // 다음 공격까지 이만큼 남았고 사거리 안에 적이 있으면 움츠림
+      crouchSx: 1.12, crouchSy: 0.88, crouchBack: 2,
+      lungeTime: 0.18,   // 공격 자세 그림을 보여 주는 시간
+      lungeSx: 0.92, lungeSy: 1.1, lungeForward: 3,
+      knightSlashR: 28, knightSlashWidth: 7, // 기사 베기 호 (반지름, 두께)
+      sniperSmoke: 3,    // 저격수 총구 연기 수
+      lightningSparks: 5,// 번개술사 지팡이 끝 불꽃 수
+    },
+    // 몬스터 걷기: 그림 2장을 바꾸는 간격 (초)
+    walk: { normal: 0.16, fast: 0.09, tank: 0.2, golem: 0.24, bat: 0.1 },
+    hop: 3, golemHop: 1.5,          // 통통 튀는 높이
+    landSx: 1.08, landSy: 0.92,     // 땅에 닿을 때 찌그러짐
+    batBob: 3,                      // 박쥐 위아래 흔들림
+    stun: { shake: 1.5, star: 4, spin: 0.22 }, // 기절: 좌우 떨림, 별 크기, 별 도는 속도(값이 작을수록 빠름)
+    slowAlpha: 0.45,                // 둔화: 하늘색 실루엣 진하기
+    freezeAlpha: 0.85,              // 얼림: 하늘색으로 덮는 진하기
+    // 맞았을 때: 흰 번쩍 + 찌그러짐 + 보이는 위치만 뒤로 밀림 (보스는 번쩍만)
+    hit: { time: 0.08, sx: 1.08, sy: 0.9, push: 3, bigPush: 6, bigDamage: 40, maxPush: 8, returnSpeed: 40 },
+    // 죽을 때 (몬스터는 게임에서 바로 빠지고 연출만 따로 재생)
+    death: {
+      flatTime: 0.28, flatSx: 1.6, flatSy: 0.1, flatWhite: 0.06, flatBits: 10,
+      white: 0.08,                  // 뼈/부서짐 흰색 시간
+      bones: 7, boneLife: 0.9, spin: 0.07,
+      smokeTime: 0.5, smokeRise: 24, smokePuffs: 12,
+      rocks: 10, rockLife: 0.8,
+      maxCorpses: 40,               // 동시에 재생하는 죽는 연출 최대 수
+    },
+    // 소환 연출
+    summon: { beamTime: 0.6, dropStart: 0.2, landAt: 0.42, dropHeight: 70, wobbleEnd: 0.75, wobbleSy: 0.7, beamWidth: 30, sparks: 10, ringSize: 70 },
+    // 합성 연출
+    merge: { pullTime: 0.5, from: [[-70, -30], [70, -30], [0, -80]], wobbleTime: 0.6, sparks: 18, whiteSparks: 8, flashSize: 90, blink: 0.06 },
+  },
+
   // ---------- 알림 문구 표시 시간 (초) ----------
   messages: {
     normal: 1.5,
