@@ -1,6 +1,7 @@
 // =============================================
 // sound.js - 효과음 (Web Audio API로 코드에서 소리를 만든다, 소리 파일 없음)
 // 11단계: 소환/합성/강화/판매/공격/처치/생명력/보스/증강/게임 오버/클리어
+// 배경음악: 곡 7개 (악보는 balance.js의 BGM)
 // =============================================
 
 const Sound = (() => {
@@ -37,6 +38,7 @@ const Sound = (() => {
     master = ctx.createGain();
     master.connect(ctx.destination);
     applyVolume();
+    if (typeof BALANCE !== "undefined" && BALANCE.BGM) setupMusic();
     return ctx;
   }
 
@@ -213,6 +215,339 @@ const Sound = (() => {
     }
   }
 
+  // =============================================
+  // 배경음악: 악보·빠르기·음량은 balance.js의 BGM, 여기서는 악기 소리와 재생 순서(스케줄러)
+  // setInterval로 조금 앞을 내다보며 AudioContext 시간에 맞춰 음을 예약한다 (박자가 틀어지지 않게)
+  // =============================================
+
+  let musicOn = true;       // 음악 켜기/끄기 (효과음과 따로)
+  try {
+    if (localStorage.getItem("td-music") === "off") musicOn = false;
+  } catch (e) { /* 저장소를 못 쓰면 켜진 상태로 */ }
+
+  let musicOut = null;      // 음악 전용 음량 → 압축기 → master
+  let noiseBuffer = null;   // 북에 쓰는 흰 소음 1초 (한 번 만들어 재사용)
+  let musicTimer = null;
+  let wantTrack = null;     // 지금 틀어야 하는 곡 이름 (ui.js가 알려 줌)
+  let wantHold = false;     // 일시정지 중이면 true
+  let player = null;        // 지금 곡: { key, song, bus, step, nextTime, done }
+  const parsedSongs = {};
+
+  function setupMusic() {
+    musicOut = ctx.createGain();
+    musicOut.gain.value = BGM().musicScale;
+    const comp = ctx.createDynamicsCompressor();
+    musicOut.connect(comp).connect(master);
+    const len = ctx.sampleRate;
+    noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    musicTimer = setInterval(musicTick, BGM().tickMs);
+  }
+
+  function BGM() { return BALANCE.BGM; }
+
+  // ---------- 악보 읽기 ----------
+
+  const NOTE_NUM = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function noteFreq(name) {
+    const m = /^([A-G])(#?)(-?\d)$/.exec(name);
+    if (!m) return null;
+    const midi = 12 * (Number(m[3]) + 1) + NOTE_NUM[m[1]] + (m[2] ? 1 : 0);
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
+  function tokens(str) { return (str || "").trim().split(/\s+/).filter(Boolean); }
+
+  // 성부 하나: 칸마다 { freq, steps } (음이 시작하는 칸) 또는 null ("-")
+  function parseVoice(v) {
+    const list = tokens(v.notes);
+    const events = list.map((tok, i) => {
+      if (tok === "-") return null;
+      let j = i + 1;
+      while (j < list.length && list[j] === "-") j++;
+      return { freq: noteFreq(tok), steps: j - i };
+    });
+    return { inst: v.inst, vol: v.vol, events, len: list.length };
+  }
+
+  function getSong(key) {
+    if (parsedSongs[key]) return parsedSongs[key];
+    const s = BGM().songs[key];
+    if (!s) return null;
+    const voices = s.voices.map(parseVoice);
+    const drums = tokens(s.drums);
+    parsedSongs[key] = {
+      stepSec: 60 / s.bpm / 2,
+      loop: s.loop,
+      voices,
+      drums,
+      length: Math.max(drums.length, ...voices.map((v) => v.len)),
+    };
+    return parsedSongs[key];
+  }
+
+  // ---------- 악기 ----------
+
+  // 소리 크기 변화: 아주 작게 시작 → a초 동안 커짐 → 유지 → 끝나기 전 r초 동안 작아짐
+  function envelope(g, t, dur, vol, a, r) {
+    const aEnd = t + Math.min(a, dur * 0.5);
+    const rStart = Math.max(aEnd, t + dur - r);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, aEnd);
+    g.gain.setValueAtTime(vol, rStart);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  }
+
+  // 시작 음량에서 바로 줄어드는 소리 (튕기는 소리)
+  function decay(g, t, dur, vol) {
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  }
+
+  function osc(type, freq, t, end, dest) {
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    o.connect(dest);
+    o.start(t);
+    o.stop(end + 0.02);
+    return o;
+  }
+
+  function filter(type, freq, dest) {
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.connect(dest);
+    return f;
+  }
+
+  function gainTo(dest) {
+    const g = ctx.createGain();
+    g.connect(dest);
+    return g;
+  }
+
+  // sustain: 일시정지 뒤 이어서 틀 때 이어지던 음을 다시 내는 악기
+  const INSTRUMENTS = {
+    flute: { sustain: true, play(f, t, dur, vol, out) {
+      const g = gainTo(out);
+      envelope(g, t, dur, vol, 0.04, 0.08);
+      const o = osc("triangle", f, t, t + dur, g);
+      // 떨림: 5Hz, 0.25초에 걸쳐 주파수의 0.6%까지 깊어짐
+      const depth = ctx.createGain();
+      depth.gain.setValueAtTime(0, t);
+      depth.gain.linearRampToValueAtTime(f * 0.006, t + 0.25);
+      depth.connect(o.frequency);
+      osc("sine", 5, t, t + dur, depth);
+    } },
+    shawm: { sustain: true, play(f, t, dur, vol, out) {
+      const d = dur * 0.92;
+      const g = gainTo(out);
+      envelope(g, t, d, vol, 0.01, 0.05);
+      osc("square", f, t, t + d, filter("lowpass", 2200, g));
+    } },
+    brass: { sustain: true, play(f, t, dur, vol, out) {
+      const d = dur * 0.96;
+      const g = gainTo(out);
+      envelope(g, t, d, vol, 0.06, 0.12);
+      const lp = filter("lowpass", 500, g);
+      lp.frequency.setValueAtTime(500, t);
+      lp.frequency.linearRampToValueAtTime(1400, t + 0.15);
+      osc("sawtooth", f, t, t + d, lp);
+      osc("sawtooth", f * 1.005, t, t + d, lp);
+    } },
+    lute: { sustain: false, play(f, t, dur, vol, out) {
+      const d = Math.min(0.7, Math.max(0.25, dur));
+      const g = gainTo(out);
+      decay(g, t, d, vol);
+      osc("square", f, t, t + d, filter("lowpass", 1600, g));
+    } },
+    harp: { sustain: false, play(f, t, dur, vol, out) {
+      const g = gainTo(out);
+      decay(g, t, 0.9, vol);
+      osc("triangle", f, t, t + 0.9, g);
+    } },
+    drone: { sustain: true, play(f, t, dur, vol, out) {
+      const g = gainTo(out);
+      envelope(g, t, dur, vol, 0.3, 0.3);
+      const lp = filter("lowpass", 500, g);
+      osc("sawtooth", f, t, t + dur, lp);
+      osc("sawtooth", f * 1.5, t, t + dur, lp);
+    } },
+    organ: { sustain: true, play(f, t, dur, vol, out) {
+      const g = gainTo(out);
+      envelope(g, t, dur, vol, 0.15, 0.2);
+      const lp = filter("lowpass", 650, g);
+      osc("sawtooth", f, t, t + dur, lp);
+      osc("sawtooth", f * 1.5, t, t + dur, lp);
+      osc("sawtooth", f / 2, t, t + dur, lp);
+      osc("square", (f / 2) * 1.003, t, t + dur, lp);
+    } },
+    pulse: { sustain: false, play(f, t, dur, vol, out) {
+      const d = Math.min(dur * 0.9, 0.25);
+      const g = gainTo(out);
+      decay(g, t, d, vol);
+      osc("square", f, t, t + d, filter("lowpass", 350, g));
+    } },
+  };
+
+  // ---------- 북 ----------
+
+  // 낮게 떨어지는 사인파 (쿵)
+  function thump(t, from, to, vol, dur, out) {
+    const g = gainTo(out);
+    decay(g, t, dur, vol);
+    const o = osc("sine", from, t, t + dur, g);
+    o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  }
+
+  // 흰 소음을 필터로 걸러서 (스네어, 찰랑, 심벌)
+  function hiss(t, type, freq, vol, dur, out) {
+    const g = gainTo(out);
+    decay(g, t, dur, vol);
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer;
+    src.connect(filter(type, freq, g));
+    src.start(t);
+    src.stop(t + dur + 0.02);
+  }
+
+  function bigDrum(t, out) {
+    thump(t, 95, 42, 0.7, 0.6, out);
+    hiss(t, "lowpass", 200, 0.3, 0.15, out);
+  }
+
+  const DRUMS = {
+    K: (t, out) => thump(t, 130, 55, 0.45, 0.2, out),
+    T: bigDrum,
+    s: (t, out) => hiss(t, "bandpass", 1800, 0.22, 0.12, out),
+    h: (t, out) => hiss(t, "highpass", 7000, 0.07, 0.04, out),
+    X: (t, out) => { bigDrum(t, out); hiss(t, "highpass", 3000, 0.16, 1, out); },
+  };
+
+  // ---------- 재생 순서 관리 ----------
+
+  function playStep(p, step, t) {
+    const song = p.song;
+    for (const v of song.voices) {
+      const ev = v.events[step % v.len];
+      if (ev && ev.freq && INSTRUMENTS[v.inst]) INSTRUMENTS[v.inst].play(ev.freq, t, ev.steps * song.stepSec, v.vol, p.bus);
+    }
+    if (song.drums.length > 0) {
+      const d = DRUMS[song.drums[step % song.drums.length]];
+      if (d) d(t, p.bus);
+    }
+  }
+
+  // 곡 하나의 소리 통로 (곡마다 따로 두어서 바뀔 때 하나만 줄일 수 있게)
+  function makeBus(t, fade) {
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(0.0001, t);
+    bus.gain.exponentialRampToValueAtTime(1, t + fade);
+    bus.connect(musicOut);
+    return bus;
+  }
+
+  function fadeOutBus(bus, fade) {
+    const now = ctx.currentTime;
+    bus.gain.cancelScheduledValues(now);
+    bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), now);
+    bus.gain.exponentialRampToValueAtTime(0.0001, now + fade);
+    setTimeout(() => bus.disconnect(), (fade + 0.2) * 1000);
+  }
+
+  // 새 곡: 지금 곡을 줄인 뒤 처음부터
+  function switchTo(key) {
+    const song = getSong(key);
+    const fade = BGM().fadeTime;
+    let start = ctx.currentTime + 0.05;
+    if (player && player.bus) {
+      fadeOutBus(player.bus, fade);
+      start = ctx.currentTime + fade;
+    }
+    player = song ? { key, song, bus: makeBus(start, fade), step: 0, nextTime: start, done: false } : null;
+  }
+
+  // 멈춤: 소리를 끄고, 아직 울리지 않은 칸으로 되돌려 둔다 (이어서 틀 때 그 칸부터)
+  function silence() {
+    const now = ctx.currentTime;
+    fadeOutBus(player.bus, BGM().pauseFade);
+    player.bus = null;
+    while (player.step > 0 && player.nextTime - player.song.stepSec > now) {
+      player.step -= 1;
+      player.nextTime -= player.song.stepSec;
+      player.done = false;
+    }
+  }
+
+  // 이어서 틀기: 길게 이어지던 음(지속음 등)은 남은 길이만큼 다시 낸다
+  function resume() {
+    const song = player.song;
+    const t = ctx.currentTime + 0.05;
+    player.bus = makeBus(t, BGM().pauseFade);
+    player.nextTime = t;
+    if (player.done) return;
+    for (const v of song.voices) {
+      if (!INSTRUMENTS[v.inst] || !INSTRUMENTS[v.inst].sustain) continue;
+      const idx = player.step % v.len;
+      if (v.events[idx]) continue;
+      for (let k = idx - 1; k >= 0; k--) {
+        const ev = v.events[k];
+        if (!ev) continue;
+        const left = ev.steps - (idx - k);
+        if (left > 0 && ev.freq) INSTRUMENTS[v.inst].play(ev.freq, t, left * song.stepSec, v.vol, player.bus);
+        break;
+      }
+    }
+  }
+
+  function musicTick() {
+    if (!ctx || ctx.state !== "running") return;
+    const hidden = typeof document !== "undefined" && document.hidden;
+    if (wantHold || hidden || !musicOn) {
+      if (player && player.bus) silence();
+      return;
+    }
+    if (!wantTrack) return;
+    if (!player || player.key !== wantTrack) switchTo(wantTrack);
+    else if (!player.bus) resume();
+    if (!player) return;
+
+    const song = player.song;
+    const now = ctx.currentTime;
+    if (player.nextTime < now - 0.2) player.nextTime = now; // 많이 밀렸으면 지금부터
+    while (!player.done && player.nextTime < now + BGM().lookahead) {
+      playStep(player, player.step, player.nextTime);
+      player.step += 1;
+      player.nextTime += song.stepSec;
+      if (!song.loop && player.step >= song.length) player.done = true;
+    }
+  }
+
+  // ui.js가 매 프레임 알려 준다: 지금 틀 곡과 일시정지 여부
+  function setMusic(track, hold) {
+    wantTrack = track;
+    wantHold = !!hold;
+  }
+
+  function setMusicOn(on) {
+    musicOn = !!on;
+    try { localStorage.setItem("td-music", musicOn ? "on" : "off"); } catch (e) { /* 무시 */ }
+    musicTick();
+  }
+
+  // 브라우저는 첫 클릭 전에는 소리를 막는다: 첫 클릭/키 입력 때 소리를 켜면 스케줄러가 곡을 시작
+  if (typeof window !== "undefined") {
+    window.addEventListener("pointerdown", unlock, true);
+    window.addEventListener("keydown", unlock, true);
+  }
+  if (typeof document !== "undefined") {
+    // 탭이 숨겨지면 바로 멈추고, 돌아오면 이어서
+    document.addEventListener("visibilitychange", musicTick);
+  }
+
   return {
     play,
     unlock,
@@ -221,5 +556,8 @@ const Sound = (() => {
     setVolume(v) { volume = Math.min(1, Math.max(0, v)); applyVolume(); save(); },
     setMuted(m) { muted = !!m; applyVolume(); save(); },
     names: Object.keys(SOUNDS),
+    setMusic,
+    isMusicOn: () => musicOn,
+    setMusicOn,
   };
 })();

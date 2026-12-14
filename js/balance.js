@@ -370,4 +370,81 @@ const BALANCE = {
     eliteWaves: [5, 15, 25, 35],  // 엘리트가 추가되는 웨이브
     eliteCount: 1,
   },
+  // ---------- 배경음악 (소리는 sound.js가 이 악보로 만든다) ----------
+  // 악보: 한 칸 = 8분음표. "D5" = 음 이름 + 옥타브, "-" = 앞 음을 이어서 냄
+  // 성부(voices)는 동시에 재생하고, 길이가 다르면 각자 반복. 북(drums): K 작은북, T 큰북, s 스네어, h 찰랑, X 큰북+심벌
+  BGM: {
+    musicScale: 0.5,      // 음악 음량 배율 (효과음보다 작게)
+    fadeTime: 0.5,        // 곡이 바뀔 때 줄어드는/커지는 시간 (초)
+    pauseFade: 0.05,      // 일시정지할 때 소리를 끄는 시간 (초)
+    lookahead: 0.1,       // 스케줄러가 앞을 내다보는 시간 (초)
+    tickMs: 25,           // 스케줄러가 도는 간격 (밀리초)
+    earlyLastWave: 15,    // 이 웨이브까지는 early 곡, 그 뒤는 late 곡
+    songs: {
+      title: {
+        name: "성문 앞 아침", bpm: 100, loop: true,
+        voices: [
+          { inst: "flute", vol: 0.13, notes: "D5 - - E5 F5 G5 A5 - - G5 F5 E5 D5 - E5 F5 - C5 D5 - - - - - F5 - G5 A5 - B5 C6 - B5 A5 G5 F5 E5 - F5 G5 - E5 D5 - - - - -" },
+          { inst: "harp", vol: 0.10, notes: "D3 A3 D4 A3 F4 A3 A2 E3 A3 E3 C4 E3 D3 A3 D4 A3 F4 A3 D3 A3 D4 A3 F4 A3 F2 C3 F3 C3 A3 C3 C3 G3 C4 G3 E4 G3 A2 E3 A3 E3 C4 E3 D3 A3 D4 A3 F4 A3" },
+          { inst: "drone", vol: 0.05, notes: "D2 - - - - - ".repeat(8) },
+        ],
+        drums: "",
+      },
+      early: {
+        name: "기사단의 행진", bpm: 176, loop: true,
+        voices: [
+          { inst: "shawm", vol: 0.12, notes: "G4 - B4 D5 - B4 C5 - E5 D5 - B4 A4 - B4 C5 - A4 G4 - F4 G4 - - D5 - G5 F5 - D5 E5 - C5 D5 - B4 C5 - A4 B4 - G4 A4 - F4 G4 - -" },
+          { inst: "lute", vol: 0.14, notes: "G2 - - D3 - - C3 - - G2 - - D3 - - A2 - - G2 - - D3 - - G2 - - D3 - - C3 - - G2 - - F2 - - C3 - - G2 - - D3 - -" },
+          { inst: "drone", vol: 0.04, notes: "G2 - - - - - ".repeat(8) },
+        ],
+        drums: "K - h s - h",
+      },
+      late: {
+        name: "그림자 숲", bpm: 140, loop: true,
+        voices: [
+          { inst: "shawm", vol: 0.11, notes: "A4 - C5 E5 D5 C5 B4 - G4 - B4 D5 C5 B4 A4 - F4 - A4 C5 B4 A4 G4 - A4 - E5 - A5 - - - C5 - B4 A4 G4 - A4 - E4 - G4 A4 B4 - G4 - F4 - G4 A4 C5 - B4 - A4 - - - - - - -" },
+          { inst: "lute", vol: 0.12, notes: "A2 E3 A3 E3 A2 E3 A3 E3 G2 D3 G3 D3 G2 D3 G3 D3 F2 C3 F3 C3 F2 C3 F3 C3 E2 B2 E3 B2 E2 B2 E3 B2 A2 E3 A3 E3 A2 E3 A3 E3 C3 G3 C4 G3 C3 G3 C4 G3 F2 C3 F3 C3 G2 D3 G3 D3 A2 E3 A3 E3 A2 E3 A3 E3" },
+          { inst: "drone", vol: 0.04, notes: "A1 - - - - - - - ".repeat(8) },
+        ],
+        drums: "K - h - s - h h",
+      },
+      boss: {
+        name: "검은 성의 군주", bpm: 96, loop: true,
+        voices: [
+          { inst: "brass", vol: 0.08, notes: "E4 - - - F4 - E4 - D4 - - - E4 - - - G4 - - - F4 - E4 - F4 - - - E4 - - - B4 - - - C5 - B4 - A4 - - - G4 - F4 - G4 - A4 - B4 - C5 - B4 - - - - - - -" },
+          { inst: "brass", vol: 0.07, notes: "E3 - - - F3 - E3 - D3 - - - E3 - - - G3 - - - F3 - E3 - F3 - - - E3 - - - B3 - - - C4 - B3 - A3 - - - G3 - F3 - G3 - A3 - B3 - C4 - B3 - - - - - - -" },
+          { inst: "organ", vol: 0.06, notes: "E2 - - - - - - - E2 - - - - - - - E2 - - - - - - - E2 - - - - - - - E2 - - - - - - - F2 - - - - - - - D2 - - - - - - - E2 - - - - - - -" },
+          { inst: "pulse", vol: 0.20, notes: "E2 E2 - E2 E2 - E2 E2 E2 E2 - E2 E2 - E2 E2 E2 E2 - E2 E2 - E2 E2 E2 E2 - E2 E2 - E2 E2 E2 E2 - E2 E2 - E2 E2 F2 F2 - F2 F2 - F2 F2 D2 D2 - D2 D2 - D2 D2 E2 E2 - E2 E2 - E2 E2" },
+        ],
+        drums: "X - - T T - s - T - - T T - s - T - - T T - s - T - - T T - s - X - - T T - s - T - - T T - s - T - - T T - s - T - T T T T s s",
+      },
+      augment: {
+        name: "수도원의 별빛", bpm: 70, loop: true,
+        voices: [
+          { inst: "flute", vol: 0.12, notes: "C5 - - - A4 - - - B4 - - - C5 - - - D5 - C5 - A4 - G4 - F4 - - - - - - -" },
+          { inst: "harp", vol: 0.09, notes: "F3 C4 F4 A4 C5 A4 F4 C4 G3 D4 G4 B4 D5 B4 G4 D4 D3 A3 D4 F4 A4 F4 D4 A3 F3 C4 F4 A4 C5 A4 F4 C4" },
+          { inst: "drone", vol: 0.05, notes: "F2 - - - - - - - ".repeat(4) },
+        ],
+        drums: "",
+      },
+      win: {
+        name: "개선 팡파르", bpm: 200, loop: false,
+        voices: [
+          { inst: "brass", vol: 0.09, notes: "C5 - C5 C5 G5 - - - E5 - G5 - C6 - - - - - - - - - - -" },
+          { inst: "brass", vol: 0.07, notes: "C4 - C4 C4 E4 - - - C4 - E4 - G4 - - - - - - - - - - -" },
+          { inst: "drone", vol: 0.05, notes: "C2 - - - - - - - G2 - - - C2 - - - - - - - - - - -" },
+        ],
+        drums: "s s s s K - - - s - K - X - - - - - - - - - - -",
+      },
+      lose: {
+        name: "무너진 성벽", bpm: 76, loop: false,
+        voices: [
+          { inst: "flute", vol: 0.12, notes: "A4 - G4 - F4 - E4 - F4 - E4 - D4 - - - - - - - - - - -" },
+          { inst: "lute", vol: 0.13, notes: "D3 - - - A2 - - - A#2 - - - A2 - - - D2 - - - - - - -" },
+          { inst: "drone", vol: 0.05, notes: "D2" + " -".repeat(23) },
+        ],
+        drums: "T" + " -".repeat(23),
+      },
+    },
+  },
 };

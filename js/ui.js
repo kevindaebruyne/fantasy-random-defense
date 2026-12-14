@@ -556,6 +556,7 @@ const btnPause = document.getElementById("btnPause");
 const btnSpeed = document.getElementById("btnSpeed");
 const btnMute = document.getElementById("btnMute");
 const elVolume = document.getElementById("volume");
+const btnMusic = document.getElementById("btnMusic");
 
 document.getElementById("totalWaves").textContent = BALANCE.wave.totalWaves;
 document.getElementById("slotsTotal").textContent = BALANCE.map.slots.length;
@@ -660,6 +661,7 @@ function updateHud() {
   flushGameEvents();
   flushSounds();
   renderScreens();
+  Sound.setMusic(getMusicTrack(), uiState.paused && uiState.started && !isGameEnded());
 
   // 웨이브 버튼: 진행 중이면 비활성, 아니면 다음 웨이브 번호와 받을 골드 표시
   btnWave.disabled = !interact || !canStartNextWave();
@@ -967,6 +969,8 @@ btnSpeed.addEventListener("click", () => {
 
 function updateSoundButtons() {
   setButtonIcon(btnMute, Sound.isMuted() ? "mute" : "sound");
+  setButtonIcon(btnMusic, Sound.isMusicOn() ? "music" : "musicOff");
+  btnMusic.title = Sound.isMusicOn() ? "음악 끄기" : "음악 켜기";
   elVolume.value = Math.round(Sound.getVolume() * 100);
 }
 
@@ -976,6 +980,34 @@ btnMute.addEventListener("click", () => {
   updateSoundButtons();
   Sound.play("click");
 });
+
+// 음악만 켜기/끄기 (효과음은 그대로)
+btnMusic.addEventListener("click", () => {
+  Sound.unlock();
+  Sound.setMusicOn(!Sound.isMusicOn());
+  updateSoundButtons();
+  Sound.play("click");
+});
+
+// 지금 틀어야 하는 배경음악 (곡 데이터는 balance.js의 BGM)
+// 보스 곡은 WARNING 연출이 끝난 뒤부터, 보스를 잡으면 원래 구간 곡으로
+let musicBoss = null;
+let musicBossSince = 0;
+function getMusicTrack() {
+  if (!uiState.started) return "title";
+  if (game.isCleared) return "win";
+  if (game.isGameOver) return "lose";
+  if (game.augmentChoice) return "augment";
+  const boss = game.boss;
+  if (boss && !boss.gone) {
+    if (boss !== musicBoss) {
+      musicBoss = boss;
+      musicBossSince = performance.now();
+    }
+    if ((performance.now() - musicBossSince) / 1000 >= BALANCE.effects.bossWarning.duration) return "boss";
+  }
+  return game.wave <= BALANCE.BGM.earlyLastWave ? "early" : "late";
+}
 
 elVolume.addEventListener("input", () => {
   Sound.unlock();
