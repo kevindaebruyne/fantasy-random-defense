@@ -44,6 +44,7 @@ const game = {
   augments: [],      // 고른 증강 id 목록
   debugInvincible: false, // 개발자 패널 무적 (다시 시작해도 유지)
   augmentChoice: null, // 증강 선택 중이면 { tier, cards: [id], rerollsLeft } (이때 게임은 멈춤)
+  pendingAugment: false, // 이번 웨이브에 보스를 잡아서, 웨이브가 끝나면 증강 선택을 열지
   prismOffered: false, // 프리즘 증강이 한 번이라도 나왔는지 (프리즘 보정용)
   lastSellCopy: null,  // 마지막 판매에서 연금술사로 받은 결과
   sfx: [],           // 재생할 효과음 이름 목록 (ui.js가 꺼내서 sound.js로 재생)
@@ -74,6 +75,7 @@ function resetGame() {
   game.shieldsUsed = 0;
   game.augments = [];
   game.augmentChoice = null;
+  game.pendingAugment = false;
   game.prismOffered = false;
   game.lastSellCopy = null;
   game.events = [];
@@ -177,12 +179,12 @@ function canStartNextWave() {
   return canAct() && !game.waveActive && game.wave < BALANCE.wave.totalWaves;
 }
 
-// 다음 웨이브 시작: 웨이브 골드 지급 + 몬스터 출발
+// 다음 웨이브 시작: 몬스터 출발 (웨이브 골드는 웨이브가 끝날 때 checkWaveEnd에서 지급)
 function startNextWave() {
   if (!canStartNextWave()) return;
   game.wave += 1;
   game.waveActive = true;
-  game.gold += getWaveGold(game.wave);
+  game.pendingAugment = false;
   game.spawnQueue = buildSpawnList(game.wave);
   game.spawnTimer = 0; // 첫 몬스터는 바로 등장
   game.boss = null;
@@ -194,8 +196,26 @@ function checkWaveEnd() {
   if (!game.waveActive) return;
   if (game.spawnQueue.length > 0 || game.monsters.length > 0) return;
 
+  // waveActive를 먼저 끄므로 한 웨이브에 한 번만 여기까지 온다 (골드 중복 지급 없음)
   game.waveActive = false;
   game.boss = null;
+
+  // 웨이브 클리어 골드: N웨이브가 끝나면 (N+1)웨이브 골드 (40웨이브는 다음이 없어 0)
+  // 게임 오버면 updateGame이 여기 오기 전에 멈추므로 지급되지 않는다
+  if (game.life > 0) {
+    const gold = getWaveGold(game.wave + 1);
+    if (gold > 0) {
+      game.gold += gold;
+      pushSfx("sell");
+      pushEvent("웨이브 클리어! +" + gold + "G", "#ffd76a", BALANCE.messages.waveClear);
+    }
+  }
+
+  // 보스를 잡은 웨이브: 골드를 준 다음 증강 선택
+  if (game.pendingAugment) {
+    game.pendingAugment = false;
+    openAugmentChoice();
+  }
 
   if (game.wave >= BALANCE.wave.totalWaves && game.life > 0) {
     // 마지막 웨이브에 보스가 있으면 보스를 잡아야 클리어
@@ -426,8 +446,14 @@ function onMonsterKilled(m, source = null) {
       game.finalBossKilled = true;
       pushEvent(data.name + " 처치!", "#ffd76a", BALANCE.messages.boss);
     } else {
-      pushEvent(data.name + " 처치! 증강을 선택하세요", "#ffd76a", BALANCE.messages.boss);
-      openAugmentChoice();
+      // 증강 선택은 웨이브가 끝나 골드를 받은 뒤 (checkWaveEnd). 웨이브 밖(개발자 소환)이면 바로
+      if (game.waveActive) {
+        pushEvent(data.name + " 처치! 웨이브가 끝나면 증강을 선택합니다", "#ffd76a", BALANCE.messages.boss);
+        game.pendingAugment = true;
+      } else {
+        pushEvent(data.name + " 처치! 증강을 선택하세요", "#ffd76a", BALANCE.messages.boss);
+        openAugmentChoice();
+      }
     }
     return;
   }
@@ -642,6 +668,7 @@ function debugJumpToWave(wave) {
   if (!(wave >= 1 && wave <= BALANCE.wave.totalWaves)) return false;
   game.wave = wave - 1;
   game.waveActive = false;
+  game.pendingAugment = false;
   game.monsters = [];
   game.projectiles = [];
   game.fires = [];

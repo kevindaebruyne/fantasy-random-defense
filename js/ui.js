@@ -685,13 +685,14 @@ function updateHud() {
   renderScreens();
   Sound.setMusic(getMusicTrack(), uiState.paused && uiState.started && !isGameEnded());
 
-  // 웨이브 버튼: 진행 중이면 비활성, 아니면 다음 웨이브 번호와 받을 골드 표시
+  // 웨이브 버튼: 진행 중이면 비활성, 아니면 다음 웨이브 번호와 그 웨이브 클리어 시 받을 골드 표시
   btnWave.disabled = !interact || !canStartNextWave();
   if (game.waveActive) {
     btnWave.textContent = "웨이브 " + game.wave + " 진행 중...";
   } else if (canStartNextWave()) {
     const next = game.wave + 1;
-    btnWave.textContent = "다음 웨이브 (" + next + ") +" + getWaveGold(next) + "골드";
+    const clearGold = getWaveGold(next + 1);
+    btnWave.textContent = "다음 웨이브 (" + next + ")" + (clearGold > 0 ? " 클리어 +" + clearGold + "골드" : "");
   } else {
     btnWave.textContent = "다음 웨이브";
   }
